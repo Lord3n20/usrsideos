@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Unsichtbare Klickfläche für Rofi unter Wayland.
+
+Legt auf jedem Bildschirm eine durchsichtige Layer-Shell-Fläche (Ebene „top“,
+also unter Rofis „overlay“) über alles. Ein Klick darauf – d. h. neben das
+Rofi-Fenster – beendet die Rofi-Instanz mit der übergebenen PID.
+Aufruf: rofi-fang <rofi-pid>   (wird von /usr/local/bin/rofi gestartet)
+"""
+import os
+import signal
+import sys
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, GLib, Gtk, GtkLayerShell  # noqa: E402
+
+rofi_pid = int(sys.argv[1])
+
+
+def beenden(*_):
+    try:
+        os.kill(rofi_pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    Gtk.main_quit()
+    return True
+
+
+def rofi_lebt():
+    try:
+        os.kill(rofi_pid, 0)
+        return True
+    except ProcessLookupError:
+        Gtk.main_quit()
+        return False
+
+
+css = Gtk.CssProvider()
+css.load_from_data(b"window { background-color: rgba(0,0,0,0); }")
+Gtk.StyleContext.add_provider_for_screen(
+    Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+)
+
+anzeige = Gdk.Display.get_default()
+for i in range(anzeige.get_n_monitors()):
+    w = Gtk.Window()
+    w.set_app_paintable(True)
+    visual = w.get_screen().get_rgba_visual()
+    if visual:
+        w.set_visual(visual)
+    GtkLayerShell.init_for_window(w)
+    GtkLayerShell.set_namespace(w, "rofi-fang")
+    GtkLayerShell.set_layer(w, GtkLayerShell.Layer.TOP)
+    GtkLayerShell.set_monitor(w, anzeige.get_monitor(i))
+    for kante in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM,
+                  GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
+        GtkLayerShell.set_anchor(w, kante, True)
+    GtkLayerShell.set_exclusive_zone(w, -1)  # auch über die Waybar
+    GtkLayerShell.set_keyboard_mode(w, GtkLayerShell.KeyboardMode.NONE)
+    w.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+    w.connect("button-press-event", beenden)
+    w.show_all()
+
+GLib.timeout_add(300, rofi_lebt)  # Rofi normal beendet → Fläche weg
+signal.signal(signal.SIGTERM, lambda *_: Gtk.main_quit())
+Gtk.main()

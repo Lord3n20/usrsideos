@@ -1,0 +1,198 @@
+// UsrsideOS-Standardconfig für niri (vom Installer nach ~/.config/niri kopiert).
+// Doku: https://github.com/YaLTeR/niri/wiki/Configuration:-Introduction
+// Zeilen mit "// nur-<option>" entfernt der Installer, wenn die Option nicht gewählt ist.
+
+input {
+    keyboard {
+        xkb {
+            layout "@XKB@"
+        }
+        numlock
+    }
+    touchpad {
+        tap
+        natural-scroll
+    }
+    focus-follows-mouse max-scroll-amount="0%"
+}
+
+cursor {
+    hide-when-typing
+}
+
+animations {
+    slowdown 0.3
+}
+
+environment {
+    XDG_CURRENT_DESKTOP "niri"
+    QT_QPA_PLATFORM "wayland;xcb"
+    ELECTRON_OZONE_PLATFORM_HINT "auto"
+    QT_QPA_PLATFORMTHEME "gtk3"
+    QT_QPA_PLATFORMTHEME_QT6 "gtk3"
+    TERMINAL "kitty"
+}
+
+hotkey-overlay {
+    skip-at-startup
+}
+prefer-no-csd
+screenshot-path "~/Screenshot_%Y-%m-%d_%H-%M-%S.png"
+
+overview {
+    zoom 0.4
+}
+
+// Alt+Tab zwischen Fenstern (Mod+Tab ist die Übersicht)
+recent-windows {
+    binds {
+        Alt+Tab         { next-window scope="output"; }
+        Alt+Shift+Tab   { previous-window scope="output"; }
+        Alt+grave       { next-window filter="app-id"; }
+        Alt+Shift+grave { previous-window filter="app-id"; }
+    }
+}
+
+layout {
+    gaps 4
+    background-color "#000000"
+    center-focused-column "on-overflow"
+    preset-column-widths {
+        proportion 0.5
+        proportion 1.0
+    }
+    preset-window-heights {
+        proportion 0.5
+        proportion 1.0
+    }
+    default-column-width { proportion 1.0; }
+    focus-ring {
+        width 2
+        active-color   "#00ffff"
+        urgent-color   "#ff8a1f"
+    }
+    border {
+        off
+    }
+    // cyanfarbener Schein um das fokussierte Fenster
+    shadow {
+        on
+        softness 28
+        spread 3
+        offset x=0 y=0
+        draw-behind-window false
+        color "#00ffff70"
+        inactive-color "#00000000"
+    }
+    tab-indicator {
+        active-color   "#00ffff"
+        inactive-color "#3d6b6b"
+        urgent-color   "#ff8a1f"
+    }
+    insert-hint {
+        color "#00ffff60"
+    }
+}
+
+window-rule {
+    geometry-corner-radius 12
+    clip-to-geometry true
+    tiled-state true
+    draw-border-with-background false
+}
+window-rule {
+    match app-id="steam" title=r#"^notificationtoasts_\d+_desktop$"#
+    default-floating-position x=10 y=10 relative-to="bottom-right"
+}
+
+gestures {
+    hot-corners {
+        off
+    }
+}
+
+// Autologin auf tty1 → gleich sperren
+spawn-at-startup "swaylock"  // nur-autolock
+spawn-at-startup "waybar"  // nur-waybar
+
+binds {
+    // === System & Übersicht ===
+    Mod+Tab repeat=false { toggle-overview; }
+    Mod+Shift+Slash { show-hotkey-overlay; }
+    Mod+X { quit; }
+
+    // === Programme ===
+    Mod+Return hotkey-overlay-title="Terminal: kitty" { spawn "kitty"; }
+    Mod+Space hotkey-overlay-title="Programm starten: rofi" { spawn "rofi" "-show" "drun" "-theme" "~/.config/rofi/launcher.rasi" "-hover-select"; }  // nur-rofi
+
+    // === Sperren ===
+    Mod+L hotkey-overlay-title="Bildschirm sperren" { spawn "swaylock"; }  // nur-lock
+    Mod+Shift+L hotkey-overlay-title="Sperren + Bildschirm aus" { spawn "hopd" "schein-aus"; }  // nur-hopd
+
+    // === Lautstärke und Helligkeit (auch gesperrt) ===
+    XF86AudioRaiseVolume allow-when-locked=true { spawn "sh" "-c" "~/.config/waybar/scripts/lautstaerke.sh hoch"; }  // nur-sound
+    XF86AudioLowerVolume allow-when-locked=true { spawn "sh" "-c" "~/.config/waybar/scripts/lautstaerke.sh runter"; }  // nur-sound
+    XF86AudioMute allow-when-locked=true { spawn "sh" "-c" "~/.config/waybar/scripts/lautstaerke.sh stumm"; }  // nur-sound
+    XF86MonBrightnessUp allow-when-locked=true { spawn "brightnessctl" "-q" "set" "10%+"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn "brightnessctl" "-q" "set" "10%-"; }
+
+    // === Fenster ===
+    Mod+Q repeat=false { close-window; }
+    Mod+F { maximize-column; }
+    Mod+Shift+F { fullscreen-window; }
+    Mod+T { toggle-window-floating; }
+    Mod+Shift+T { switch-focus-between-floating-and-tiling; }
+    Mod+R { switch-preset-column-width; }
+    Mod+Minus { set-column-width "-10%"; }
+    Mod+Plus { set-column-width "+10%"; }
+
+    // === Fokus und Verschieben (Pfeile oder WASD) ===
+    Mod+Left  { focus-column-left; }
+    Mod+Right { focus-column-right; }
+    Mod+A     { focus-column-left; }
+    Mod+D     { focus-column-right; }
+    Mod+Shift+Left  { move-column-left; }
+    Mod+Shift+Right { move-column-right; }
+    Mod+Shift+A     { move-column-left; }
+    Mod+Shift+D     { move-column-right; }
+    Mod+Down { focus-workspace-down; }
+    Mod+Up   { focus-workspace-up; }
+    Mod+S    { focus-workspace-down; }
+    Mod+W    { focus-workspace-up; }
+
+    // === Monitore ===
+    Mod+Ctrl+Left  { focus-monitor-left; }
+    Mod+Ctrl+Down  { focus-monitor-down; }
+    Mod+Ctrl+Up    { focus-monitor-up; }
+    Mod+Ctrl+Right { focus-monitor-right; }
+    Mod+Ctrl+A { focus-monitor-left; }
+    Mod+Ctrl+S { focus-monitor-down; }
+    Mod+Ctrl+W { focus-monitor-up; }
+    Mod+Ctrl+D { focus-monitor-right; }
+    Mod+Ctrl+Shift+Left  { move-column-to-monitor-left; }
+    Mod+Ctrl+Shift+Down  { move-column-to-monitor-down; }
+    Mod+Ctrl+Shift+Up    { move-column-to-monitor-up; }
+    Mod+Ctrl+Shift+Right { move-column-to-monitor-right; }
+    Mod+Ctrl+Shift+A { move-column-to-monitor-left; }
+    Mod+Ctrl+Shift+S { move-column-to-monitor-down; }
+    Mod+Ctrl+Shift+W { move-column-to-monitor-up; }
+    Mod+Ctrl+Shift+D { move-column-to-monitor-right; }
+    Mod+Shift+P hotkey-overlay-title="Bildschirme aus" { power-off-monitors; }
+
+    // === Arbeitsflächen ===
+    Mod+1 { focus-workspace 1; }
+    Mod+2 { focus-workspace 2; }
+    Mod+3 { focus-workspace 3; }
+    Mod+4 { focus-workspace 4; }
+    Mod+5 { focus-workspace 5; }
+    Mod+Shift+1 { move-column-to-workspace 1; }
+    Mod+Shift+2 { move-column-to-workspace 2; }
+    Mod+Shift+3 { move-column-to-workspace 3; }
+    Mod+Shift+4 { move-column-to-workspace 4; }
+    Mod+Shift+5 { move-column-to-workspace 5; }
+
+    // === Bildschirmfotos ===
+    Print { screenshot; }
+    Ctrl+Print { screenshot-screen; }
+    Alt+Print { screenshot-window; }
+}

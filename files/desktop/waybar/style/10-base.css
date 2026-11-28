@@ -1,0 +1,47 @@
+* {
+	border: none;
+	border-radius: 0px;
+	font-family: "JetBrainsMono Nerd Font", monospace;
+	font-size: 14px;
+	font-weight: bold;
+	min-height: 0;
+}
+
+/* Tooltips */
+tooltip {
+	background-color: @tooltips_bg;
+	border-radius: 12px;
+	border: 2px solid transparent;
+	border-color: @accent_dunkel;
+	padding: 8px 10px;
+}
+
+tooltip label {
+	font-weight: bold;
+	color: @fg_main;
+}
+
+/* Waybar window */
+window#waybar {
+	background-color: @window_main;
+	border-radius: 0px;
+	color: @fg_main;
+	transition-property: background-color;
+	transition-duration: .5s;
+}
+
+window#waybar.hidden {
+	background-color: @window_main;
+}
+
+window#waybar.empty {
+	background-color: @window_main;
+}
+
+window#waybar.solo {
+	background-color: @window_main;
+}
+
+label:focus {
+	background-color: @fg_main;
+}

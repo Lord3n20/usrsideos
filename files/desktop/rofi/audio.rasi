@@ -1,0 +1,52 @@
+/* Kleines Audiomenü (waybar/scripts/audiomenu.sh) – Türkis auf Schwarz wie der Hintergrund.
+   Rausklicken erledigt die Rofi-Hülle /usr/local/bin/rofi mit rofi-fang. */
+* {
+  font: "JetBrainsMono Nerd Font 10";
+  text-color: #d6eeee;
+  background-color: transparent;
+}
+
+window {
+  location: northeast;
+  anchor: northeast;
+  x-offset: 370px;  /* rofi ≥ 2.1: positiv = von rechts nach innen */
+  y-offset: 2px;
+  width: 280px;
+  padding: 6px;
+  border: 1px;
+  border-radius: 12px;
+  border-color: #00ffff;
+  background-color: #0b141a;
+}
+
+mainbox { children: [ listview ]; }
+
+listview {
+  spacing: 0px;
+  expand: false;
+  scrollbar: false;
+  fixed-height: true;
+}
+
+element {
+  padding: 3px 8px;
+  border-radius: 8px;
+}
+
+element normal.active,
+element alternate.active {
+  text-color: #00ffff;
+}
+
+element selected {
+  background-color: rgba(0, 255, 255, 0.22);
+}
+
+element selected.active {
+  background-color: rgba(0, 255, 255, 0.22);
+  text-color: #00ffff;
+}
+
+element-text {
+  text-color: inherit;
+}

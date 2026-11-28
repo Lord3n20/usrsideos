@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# UsrsideOS: Hülle um /usr/bin/rofi. Klick neben das Menü schließt es (unter Wayland kann
+# Rofi das selbst nicht), Einfachklick wählt einen Eintrag. Ein-/Ausgabe und Rückgabewert bleiben gleich.
+# Abschalten für einen Aufruf: ROFI_FANG=0 rofi …
+case " $* " in *" -h "*|*" -help "*|*" -v "*|*" -version "*|*" -dump-"*|*" -e "*) exec /usr/bin/rofi "$@" ;; esac
+set -- -me-select-entry '' -me-accept-entry MousePrimary "$@"
+fang=/usr/local/lib/usrsideos/rofi-fang
+if [[ ${ROFI_FANG:-1} == 0 || -z ${WAYLAND_DISPLAY:-} || ! -x $fang ]]; then
+	exec /usr/bin/rofi "$@"
+fi
+/usr/bin/rofi "$@" <&0 &
+pid=$!
+"$fang" "$pid" >/dev/null 2>&1 &
+f=$!
+wait "$pid"
+rc=$?
+kill "$f" 2>/dev/null
+exit "$rc"

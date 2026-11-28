@@ -38,8 +38,8 @@ UCODE_AMD=amd-ucode
 # (Steam needs glibc), the NVIDIA driver (glibc; nouveau/NVK come with mesa), TUXEDO drivers
 # (only as source package). Everything else is in main or community, nothing from edge/testing.
 declare -A PKG=(
-	[desktop]="niri kitty xwayland-satellite xwayland xdg-desktop-portal-gnome wl-clipboard mesa-dri-gallium font-noto font-noto-cjk font-noto-emoji font-dejavu font-liberation"
-	[waybar]=waybar [rofi]=rofi-wayland [mako]=mako [lock]="swaylock swayidle" [polkit]="polkit-gnome polkit-elogind" [swaybg]=swaybg
+	[desktop]="niri kitty xwayland-satellite xwayland xdg-desktop-portal-gnome wl-clipboard mesa-dri-gallium font-noto font-noto-cjk font-noto-emoji font-dejavu font-liberation font-jetbrains-mono-nerd brightnessctl"
+	[waybar]="waybar playerctl jq" [rofi]="rofi-wayland py3-gobject3 gtk-layer-shell" [mako]=mako [lock]="swaylock swayidle" [polkit]="polkit-gnome polkit-elogind" [swaybg]=swaybg
 	[sound]="pulseaudio pulseaudio-utils pulseaudio-alsa alsa-plugins-pulse pulsemixer sof-firmware" [sound_bt]=pulseaudio-bluez
 	[bluetooth]=bluez [ssh]=openssh-client-default [wireguard]=wireguard-tools
 	[neovim]=neovim [btop]=btop [fastfetch]=fastfetch [bashcomp]=bash-completion [fzf]=fzf [tmux]=tmux

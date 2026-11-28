@@ -1,0 +1,38 @@
+#battery,
+#disk,
+#backlight,
+#network,
+#pulseaudio,
+#tray,
+#mode,
+#memory,
+#temperature,
+#cpu,
+#idle_inhibitor,
+#bluetooth,
+#custom-spacer,
+#custom-rightend,
+#custom-updates,
+#custom-leftend,
+#custom-system,
+#custom-launcher,
+#custom-nowplaying {
+	margin: 0;
+	border-radius: 0;
+	background-color: @trayc;
+	border-bottom: 2px solid transparent;
+}
+
+#custom-launcher {
+	margin: 0;
+	padding: 4px 9px;
+	font-size: 16px;
+	border-radius: 0;
+	background-color: @trayc;
+	border-bottom: 2px solid transparent;
+}
+
+#custom-launcher:hover {
+	border-radius: 0;
+	text-shadow: 0 0 9px rgba(0, 0, 0, 0.7);
+}

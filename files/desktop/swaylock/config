@@ -1,0 +1,27 @@
+# UsrsideOS: Sperrbildschirm im Waybar-Stil (schwarz, dünner Cyan-Ring), ohne Hintergrundbild
+color=000000
+indicator-radius=28
+indicator-thickness=2
+ignore-empty-password
+indicator-idle-visible
+font-size=11
+show-failed-attempts
+ring-color=00ffffe6
+ring-clear-color=00ffffe6
+ring-ver-color=00ffffff
+ring-wrong-color=ff8a1fff
+inside-color=05090dbf
+inside-clear-color=05090dbf
+inside-ver-color=05090dbf
+inside-wrong-color=05090dbf
+key-hl-color=00ffffff
+bs-hl-color=ff8a1fff
+line-color=00000000
+line-clear-color=00000000
+line-ver-color=00000000
+line-wrong-color=00000000
+separator-color=00000000
+text-color=00000000
+text-clear-color=00000000
+text-ver-color=00000000
+text-wrong-color=ff8a1fff

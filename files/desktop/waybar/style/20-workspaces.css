@@ -1,0 +1,29 @@
+#workspaces {
+	margin: 0;
+	padding: 0;
+}
+
+#workspaces button {
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	text-shadow: none;
+	padding: 0 7px;
+	margin: 0 1px;
+	min-width: 0;
+	color: @fg_muted;
+	font-size: 14px;
+}
+
+#workspaces button.active {
+	color: @accent_hell;
+	border-bottom: 1px solid currentColor;
+}
+
+#workspaces button:not(.empty):not(.active) {
+	color: @accent;
+}
+
+#workspaces button.active.occupied {
+	color: @accent_hell;
+}

@@ -1,0 +1,276 @@
+#temperature {
+	color: @temp_cool;
+}
+
+#memory,
+#cpu {
+	color: @cpu_fg;
+}
+
+#temperature.warning {
+	color: @warn_fg;
+}
+
+#temperature.critical {
+	color: @crit_fg;
+}
+
+#pulseaudio {
+	color: @vol_fg;
+	padding-right: 5px;
+}
+
+#pulseaudio.muted {
+	color: @vol_fg_muted;
+	padding-right: 5px;
+}
+
+#network {
+	color: @net_fg;
+}
+
+/* Signalstärke grün → rot, nicht verbunden rot, ausgeschaltet türkis */
+#network.s80,
+#network.ethernet {
+	color: #00ffff;
+}
+
+#network.s60 {
+	color: #96c288;
+}
+
+#network.s40 {
+	color: #ffc04d;
+}
+
+#network.s20 {
+	color: #ff7d3e;
+}
+
+#network.s0,
+#network.linked,
+#network.disconnected {
+	color: @crit_fg;
+}
+
+#network.disabled {
+	color: @aus_tuerkis;
+}
+
+#backlight {
+	color: @backlight_fg;
+	padding-right: 6px;
+}
+
+#disk {
+	color: @disk_fg;
+}
+
+#tray {
+	padding-left: 10px;
+	padding-right: 8px;
+	border-radius: 2px;
+}
+
+
+#tray>.passive {
+	-gtk-icon-effect: dim;
+}
+
+#tray>.needs-attention {
+	-gtk-icon-effect: highlight;
+	background-color: @crit_fg;
+}
+
+#battery {
+	color: @bat_good;
+}
+
+#clock {
+	background-color: transparent;
+	font-size: 18px;
+	padding-bottom: 4px;
+	padding-left: 14px;
+	padding-right: 10px;
+	text-shadow: 2px 2px 4px black;
+	color: @fg_main;
+}
+
+#bluetooth {
+	font-size: 16px;
+	padding: 0 2px;
+	padding-left: 0;
+	margin: 0;
+	color: @accent;
+}
+
+#bluetooth.connected {
+	color: @accent;
+}
+
+#bluetooth.off,
+#bluetooth.disabled {
+	color: @aus_tuerkis;
+}
+
+#idle_inhibitor {
+	padding-left: 8px;
+	padding-top: 3px;
+	color: rgba(255, 255, 255, 0.55);
+	font-size: 14px;
+}
+
+#idle_inhibitor.activated {
+	color: @accent;
+}
+
+#bluetooth:hover,
+#pulseaudio:hover,
+#network:hover,
+#idle_inhibitor:hover {
+	border-radius: 0;
+	text-shadow: 0 0 9px rgba(0, 0, 0, 0.9);
+}
+
+#custom-flugmodus {
+	font-size: 18px;
+	padding: 0 2px;
+	color: @fg_main;
+}
+
+#custom-flugmodus.an {
+	color: @crit_fg;
+}
+
+#custom-nichtstoeren {
+	font-size: 18px;
+	padding: 0 2px;
+	color: @fg_main;
+}
+
+#custom-nichtstoeren.an {
+	color: @crit_fg;
+}
+
+/* Farbverlauf grün → rot nach Auslastung bzw. Akkustand (states in config.jsonc) */
+#cpu.l0,
+#memory.l0,
+#temperature.l0,
+#bluetooth.l0 {
+	color: #00ffff;
+}
+
+#cpu.l10,
+#memory.l10,
+#temperature.l10,
+#bluetooth.l10 {
+	color: #51c3b0;
+}
+
+#cpu.l20,
+#memory.l20,
+#temperature.l20,
+#bluetooth.l20 {
+	color: #74c39c;
+}
+
+#cpu.l30,
+#memory.l30,
+#temperature.l30,
+#bluetooth.l30 {
+	color: #96c288;
+}
+
+#cpu.l40,
+#memory.l40,
+#temperature.l40,
+#bluetooth.l40 {
+	color: #b9c175;
+}
+
+#cpu.l50,
+#memory.l50,
+#temperature.l50,
+#bluetooth.l50 {
+	color: #dcc161;
+}
+
+#cpu.l60,
+#memory.l60,
+#temperature.l60,
+#bluetooth.l60 {
+	color: #ffc04d;
+}
+
+#cpu.l70,
+#memory.l70,
+#temperature.l70,
+#bluetooth.l70 {
+	color: #ff9f46;
+}
+
+#cpu.l80,
+#memory.l80,
+#temperature.l80,
+#bluetooth.l80 {
+	color: #ff7d3e;
+}
+
+#cpu.l90,
+#memory.l90,
+#temperature.l90,
+#bluetooth.l90 {
+	color: #ff5c37;
+}
+
+#cpu.l100,
+#memory.l100,
+#temperature.l100,
+#bluetooth.l100 {
+	color: #ff3b30;
+}
+
+#battery.critical {
+	color: #ff3b30;
+}
+
+#battery.k20 {
+	color: #ff7d3e;
+}
+
+#battery.k30 {
+	color: #ff9f46;
+}
+
+#battery.k40 {
+	color: #ffc04d;
+}
+
+#battery.k50 {
+	color: #dcc161;
+}
+
+#battery.k60 {
+	color: #b9c175;
+}
+
+#battery.k70 {
+	color: #97c288;
+}
+
+#battery.k80 {
+	color: #74c39c;
+}
+
+#battery.k90 {
+	color: #51c3b0;
+}
+
+#battery.k100 {
+	color: #00ffff;
+}
+
+#battery.charging,
+#battery.plugged {
+	color: @bat_good;
+}
