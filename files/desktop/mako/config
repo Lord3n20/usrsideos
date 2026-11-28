@@ -1,0 +1,20 @@
+# Benachrichtigungen (passend zur Waybar)
+font=sans 11
+background-color=#000a0aee
+text-color=#e3f4f4
+border-color=#00ffff
+border-size=1
+border-radius=4
+padding=10
+margin=10
+width=320
+default-timeout=6000
+layer=overlay
+
+[urgency=critical]
+border-color=#ff3b30
+default-timeout=0
+
+# Bitte nicht stören: makoctl mode -a do-not-disturb (an) / makoctl mode -r do-not-disturb (aus)
+[mode=do-not-disturb]
+invisible=1

@@ -734,27 +734,14 @@ desktop() {
 		log "Setting up niri"
 		c=$h/.config/niri/config.kdl
 		mkdir -p "${c%/*}"
-		# Arch: /usr/share/doc/niri, Void: /usr/share/examples/niri
-		# || true: find returns 1 when one of the directories is missing, pipefail would end the installation
-		src=$(find "$MNT/usr/share/doc" "$MNT/usr/share/examples" -name 'default-config.kdl*' 2>/dev/null | head -n1 || true)
-		case $src in
-			*.bz2) bzip2 -dc "$src" ;;
-			*.gz) gzip -dc "$src" ;;
-			*.zst) zstd -qdc "$src" ;;
-			"") niri_default_config ;;
-			*) cat "$src" ;;
-		esac | sed "s/\"alacritty\"/\"${TERMINAL_CMD:-kitty}\"/g" >"$c"
-		if [[ -s $c ]]; then
-			niri_config "$c"
-		else
-			rm -f "$c"; c=""
-			warn "niri: no default config found, niri writes its own on first start (without the UsrsideOS changes: waybar/hopd/sound/lock autostart)"
-		fi
+		# UsrsideOS default config (files/desktop/niri), adjusted to the selected options in niri_config
+		sed "s/\"kitty\"/\"${TERMINAL_CMD:-kitty}\"/g" "$HERE/files/desktop/niri/config.kdl" >"$c"
+		niri_config "$c"
+		desktop_configs
 	fi
 	opt_on sound && os_sound "$c"
 	if [[ -x $MNT/usr/bin/fastfetch ]]; then
-		mkdir -p "$h/.config/fastfetch"
-		printf '{\n  "logo": { "source": "/usr/share/usrsideos/logo-small.txt", "color": { "1": "37", "2": "96" } }\n}\n' >"$h/.config/fastfetch/config.jsonc"
+		install -Dm644 "$HERE/files/desktop/fastfetch/config.jsonc" "$h/.config/fastfetch/config.jsonc"
 	fi
 	if ((AUTOLOGIN)) && opt_on desktop; then
 		os_autologin
@@ -768,43 +755,49 @@ EOF
 	os_chroot chown -R "$USERNAME:$USERNAME" "/home/$USERNAME"
 }
 
-# UsrsideOS changes to niri's default config, depending on the selected options
-# default config of the installed niri release (Gentoo's GURU ebuild ships none). The one of
-# the main branch can use newer syntax that this niri cannot parse ("release" binds,
-# move-column-to-new-workspace-* in 26.04), so main is only the last resort.
-# curl from the target: not every live ISO has curl or wget (Void has neither).
-niri_default_config() {
-	local v url=https://raw.githubusercontent.com/YaLTeR/niri
-	v=$(os_chroot niri --version 2>/dev/null | awk '{ print $2; exit }' || true)
-	if [[ $v =~ ^[0-9]+(\.[0-9]+)+$ ]] && os_chroot curl -fsSL "$url/v$v/resources/default-config.kdl" 2>/dev/null; then
-		log "niri $v: default config of v$v downloaded"
-		return 0
-	fi
-	log "niri ${v:-?}: no default config for this release, taking the one of the main branch"
-	os_chroot curl -fsSL "$url/main/resources/default-config.kdl" 2>/dev/null || true
+# UsrsideOS default config (files/desktop/niri/config.kdl) adjusted to the selected options:
+# lines marked "// nur-<x>" stay only when <x> is selected (the marker is removed), @XKB@ = keyboard layout
+niri_config() {
+	local c=$1 x xkb on
+	# xkb layout from the console keymap (de-latin1 → de, uk → gb): without systemd there is no
+	# org.freedesktop.locale1, so an empty xkb block would leave niri on the US layout
+	xkb=${KEYMAP%%-*}; [[ $xkb == uk ]] && xkb=gb
+	if [[ -n $xkb ]]; then sed -i "s/@XKB@/$xkb/" "$c"; else sed -i '/layout "@XKB@"/d' "$c"; fi
+	for x in waybar rofi lock sound hopd autolock; do
+		case $x in
+			waybar) [[ -x $MNT/usr/bin/waybar ]] && on=1 || on=0 ;;
+			hopd) on=$((H_NIRI)) ;;
+			autolock) ((AUTOLOGIN)) && opt_on lock && on=1 || on=0 ;;
+			*) opt_on "$x" && on=1 || on=0 ;;
+		esac
+		if ((on)); then sed -i "s|  // nur-$x\$||" "$c"; else sed -i "/\/\/ nur-$x\$/d" "$c"; fi
+	done
+	# hopd niri part: hopd starts waybar (and locks with swaylock when the lid closes)
+	((H_NIRI)) && sed -i 's/^spawn-at-startup "waybar"$/spawn-at-startup "hopd" "sitzung"/' "$c"
+	# idle lock after 10 min; -f returns once the screen is locked, so before-sleep waits for it.
+	# Colours come from ~/.config/swaylock/config. With the hopd niri part hopd also locks when the lid closes.
+	opt_on lock && echo 'spawn-at-startup "swayidle" "timeout" "600" "pidof swaylock || swaylock -f" "before-sleep" "pidof swaylock || swaylock -f"' >>"$c"
+	opt_on polkit && echo "spawn-at-startup $POLKIT_SPAWN" >>"$c"
+	opt_on swaybg && echo 'spawn-at-startup "swaybg" "-c" "#000000"' >>"$c"   # plain black, no wallpaper image
+	return 0
 }
 
-niri_config() {
-	local c=$1 l='"swaylock" "-f" "-c" "1e2030"'   # same lock screen on every backend (swaybg colour)
-	[[ -x $MNT/usr/bin/waybar ]] || sed -i 's/^spawn-at-startup "waybar"/\/\/ spawn-at-startup "waybar"/' "$c"
-	if ((H_NIRI)); then   # hopd starts waybar (and locks with swaylock when the lid closes)
-		sed -i 's/^\/\/ *spawn-at-startup "waybar"/spawn-at-startup "waybar"/; s/^spawn-at-startup "waybar"/spawn-at-startup "hopd" "sitzung"/' "$c"
+# UsrsideOS default configs for the desktop programs (files/desktop), only for what is installed
+desktop_configs() {
+	local h=$MNT/home/$USERNAME d=$HERE/files/desktop
+	if [[ -x $MNT/usr/bin/waybar ]]; then
+		mkdir -p "$h/.config/waybar"; cp -r "$d/waybar/." "$h/.config/waybar/"
+		chmod 755 "$h"/.config/waybar/scripts/*
 	fi
-	if opt_on rofi; then   # launcher on Mod+Space instead of fuzzel on Mod+D
-		sed -i 's/^\( *\)Mod+D hotkey-overlay-title="[^"]*" { spawn "fuzzel"; }/\1Mod+Space hotkey-overlay-title="Run an Application: rofi" { spawn "rofi" "-show" "drun"; }/' "$c"
-		sed -i 's/^\( *\)\(Mod+Space *{ switch-layout\)/\1\/\/ \2/' "$c"
+	if opt_on rofi; then
+		mkdir -p "$h/.config/rofi"; cp "$d"/rofi/*.rasi "$h/.config/rofi/"
+		# wrapper before /usr/bin/rofi in PATH: a click next to the menu closes it
+		install -Dm755 "$d/bin/rofi" "$MNT/usr/local/bin/rofi"
+		install -Dm755 "$d/bin/rofi-fang" "$MNT/usr/local/lib/usrsideos/rofi-fang"
 	fi
-	if opt_on lock; then   # Mod+L locks (focus right stays on Mod+Right)
-		sed -i "s/^\\( *\\)Super+Alt+L hotkey-overlay-title=\"[^\"]*\" { spawn \"swaylock\"; }/\\1Mod+L hotkey-overlay-title=\"Lock the Screen: swaylock\" { spawn $l; }/" "$c"
-		# focus right moves to Mod+D (and stays on Mod+Right), Mod+A is focus left (as on the UsrsideOS laptop)
-		sed -i '/^ *Mod+D hotkey-overlay-title="[^"]*" { spawn "fuzzel"; }/d' "$c"
-		sed -i 's/^\( *\)\(Mod+L *{ focus-column-right; }\)/\1\/\/ \2\n\1Mod+A     { focus-column-left; }\n\1Mod+D     { focus-column-right; }/' "$c"
-		# idle lock; -f returns once the screen is locked, so before-sleep waits for it.
-		# With the hopd niri part hopd also locks when the lid closes.
-		echo 'spawn-at-startup "swayidle" "timeout" "600" "pidof swaylock || swaylock -f -c 1e2030" "before-sleep" "pidof swaylock || swaylock -f -c 1e2030"' >>"$c"
-	fi
-	opt_on polkit && echo "spawn-at-startup $POLKIT_SPAWN" >>"$c"
-	opt_on swaybg && echo 'spawn-at-startup "swaybg" "-c" "#1e2030"' >>"$c"
+	opt_on mako && install -Dm644 "$d/mako/config" "$h/.config/mako/config"
+	opt_on lock && install -Dm644 "$d/swaylock/config" "$h/.config/swaylock/config"
+	[[ -x $MNT/usr/bin/kitty ]] && install -Dm644 "$d/kitty/kitty.conf" "$h/.config/kitty/kitty.conf"
 	return 0
 }
 

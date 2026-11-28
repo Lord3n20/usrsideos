@@ -31,8 +31,8 @@ UCODE_AMD=""                  # AMD microcode is part of linux-firmware
 # packages per option (see OPTIONS in install). Not offered on Gentoo: pacman tools, yay, games
 # (Steam needs the steam-overlay), TUXEDO drivers, the PulseAudio Bluetooth module (USE flag)
 declare -A PKG=(
-	[desktop]="gui-wm/niri x11-terms/kitty gui-apps/xwayland-satellite sys-apps/xdg-desktop-portal-gnome gui-apps/wl-clipboard media-fonts/noto media-fonts/noto-cjk media-fonts/noto-emoji media-fonts/dejavu media-fonts/liberation-fonts"
-	[waybar]=gui-apps/waybar [rofi]=x11-misc/rofi [mako]=gui-apps/mako [lock]="gui-apps/swaylock gui-apps/swayidle"
+	[desktop]="gui-wm/niri x11-terms/kitty gui-apps/xwayland-satellite sys-apps/xdg-desktop-portal-gnome gui-apps/wl-clipboard media-fonts/noto media-fonts/noto-cjk media-fonts/noto-emoji media-fonts/dejavu media-fonts/liberation-fonts media-fonts/jetbrains-mono media-fonts/symbols-nerd-font app-misc/brightnessctl"
+	[waybar]="gui-apps/waybar media-sound/playerctl app-misc/jq" [rofi]="x11-misc/rofi dev-python/pygobject gui-libs/gtk-layer-shell" [mako]=gui-apps/mako [lock]="gui-apps/swaylock gui-apps/swayidle"
 	[polkit]=gnome-extra/polkit-gnome [swaybg]=gui-apps/swaybg
 	[sound]="media-sound/pulseaudio-daemon media-libs/libpulse media-sound/pulsemixer sys-firmware/sof-firmware"
 	[bluetooth]=net-wireless/bluez [ssh]=net-misc/openssh [wireguard]=net-vpn/wireguard-tools
@@ -95,7 +95,7 @@ EOF
 	mkdir -p "$MNT/etc/portage/package.use" "$MNT/etc/portage/package.accept_keywords"
 	printf 'sys-kernel/installkernel dracut\nnet-wireless/iwd standalone\n' >"$MNT/etc/portage/package.use/usrside"
 	# PulseAudio as the sound server: PipeWire (portal dependency) must not provide the pulse socket
-	opt_on rofi && echo "x11-misc/rofi wayland" >>"$MNT/etc/portage/package.use/usrside"
+	opt_on rofi && printf "x11-misc/rofi wayland\ngui-libs/gtk-layer-shell introspection\n" >>"$MNT/etc/portage/package.use/usrside"   # introspection: rofi-fang (Python)
 	opt_on sound && printf 'media-video/pipewire -sound-server\n*/* pulseaudio\n' >>"$MNT/etc/portage/package.use/usrside"
 	printf '*/*::guru ~amd64\n*/*::pf4public ~amd64\n' >"$MNT/etc/portage/package.accept_keywords/usrside"
 	# dracut needs to know the root fs without the running system

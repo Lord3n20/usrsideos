@@ -1,0 +1,30 @@
+/* UsrsideOS-Farbschema: schwarz + Petrol/Cyan */
+@define-color accent #00ffff;
+@define-color accent_hell #80ffff;
+@define-color accent_dunkel #0b5e5e;
+@define-color accent_aus #3d6b6b;
+@define-color fg_main #e3f4f4;
+@define-color fg_muted #6b9494;
+@define-color bg_main #000000;
+@define-color bg_alt #031212;
+@define-color warn_fg #ffc04d;
+@define-color crit_fg #ff3b30;
+@define-color window_main #000000;
+@define-color tooltips_bg rgba(0, 10, 10, 0.94);
+@define-color workspaces_bg rgba(0, 69, 69, 0.3);
+@define-color trayc #000000;
+@define-color net_fg @accent;
+@define-color vpn_fg @accent_hell;
+@define-color vol_fg @accent_hell;
+@define-color vol_fg_muted @crit_fg;
+@define-color backlight_fg #5fbcbc;
+@define-color cpu_fg @accent;
+@define-color mem_fg @accent;
+@define-color disk_fg @accent;
+@define-color temp_cool @accent;
+@define-color bat_good @accent;
+@define-color bat_norm @fg_main;
+@define-color bt_connected @accent;
+@define-color bt_on @accent;
+@define-color bt_off @accent_aus;
+@define-color aus_tuerkis @accent_aus; /* WLAN/Bluetooth ausgeschaltet */

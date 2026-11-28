@@ -97,17 +97,42 @@ module needs sound and Bluetooth, AUR packages need yay). Answers-file key = the
 ⁵ Alpine has no NVIDIA driver (glibc only; nouveau/NVK come with mesa) and the TUXEDO drivers only as a source package.
 ⁶ Steam needs glibc.
 
+### Desktop configs
+
+With the niri desktop the installer writes the UsrsideOS default configs from `files/desktop` to
+`~/.config`, one look for everything (black + cyan, JetBrainsMono Nerd Font), no wallpaper image (swaybg: plain black):
+
+| Program | What you get |
+|---|---|
+| niri | `niri/config.kdl`: gaps 4, rounded corners, cyan focus ring and glow, keyboard layout from the console keymap; lines marked `// nur-<option>` are removed when the option is off |
+| waybar | power menu (rofi), now playing, tray, updates (Arch), volume with per-app output menu, brightness, do-not-disturb (mako), airplane mode (rfkill), Bluetooth, network, RAM, CPU, temperature, battery, clock |
+| rofi | launcher, power and audio menu themes; `/usr/local/bin/rofi` wraps rofi so a click next to the menu closes it |
+| mako, swaylock, kitty | matching colours; swaylock without an image |
+| fastfetch | small UsrsideOS logo, uptime, packages, CPU, GPU, RAM, swap, disk (also without the niri desktop) |
+
+Every backend installs what the configs need (Nerd Font symbols, brightnessctl, playerctl, jq, gtk-layer-shell;
+Gentoo takes brightnessctl from GURU).
+
 ### niri keys
 
-UsrsideOS changes a few keys of niri's default config:
-
-| Key | Default niri | UsrsideOS |
-|---|---|---|
-| Mod+Space | (switch keyboard layout, commented out) | app launcher (rofi), with `rofi` |
-| Mod+D | app launcher (fuzzel) | focus column right, with `lock` |
-| Mod+A | – | focus column left, with `lock` |
-| Mod+L | focus column right | lock screen, with `lock` (Mod+Right still moves right) |
-| Super+Alt+L | swaylock | moved to Mod+L (`swaylock -f -c 1e2030`, also for the idle lock) |
+| Key | Action |
+|---|---|
+| Mod+Return | terminal (kitty) |
+| Mod+Space | app launcher (rofi), with `rofi` |
+| Mod+Q | close window |
+| Mod+Tab | overview; Alt+Tab switches windows |
+| Mod+A / Mod+D, Mod+←/→ | focus column left / right (with Shift: move it) |
+| Mod+W / Mod+S, Mod+↑/↓ | workspace up / down; Mod+1…5 go to a workspace (with Shift: move the column there) |
+| Mod+Ctrl+(A/S/W/D or arrows) | focus monitor (with Shift: move the column there) |
+| Mod+F / Mod+Shift+F | maximize column / fullscreen |
+| Mod+T | toggle floating; Mod+R cycles the column width, Mod+Minus/Plus change it |
+| Mod+L | lock screen, with `lock` (also after 10 min idle, and right after the autologin) |
+| Mod+Shift+L | lock + screens off, with the hopd niri part |
+| Mod+Shift+P | screens off |
+| Print, Ctrl+Print, Alt+Print | screenshot (selection, screen, window) to `~/Screenshot_*.png` |
+| volume / brightness keys | volume (PulseAudio) and backlight (brightnessctl), also while locked |
+| Mod+Shift+/ | list of all keys |
+| Mod+X | quit niri |
 
 Sound is PulseAudio. PipeWire may still come in as a dependency of the portal (screen sharing), but
 WirePlumber is configured not to touch the sound cards and nothing provides the pulse socket.

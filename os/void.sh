@@ -26,8 +26,8 @@ UCODE_AMD=linux-firmware-amd
 # packages per option (see OPTIONS in install). Not offered on Void: pacman tools, yay, games
 # (Steam needs the multilib repositories), the PulseAudio Bluetooth module (part of pulseaudio)
 declare -A PKG=(
-	[desktop]="niri kitty xwayland-satellite xdg-desktop-portal-gnome wl-clipboard noto-fonts-ttf noto-fonts-cjk noto-fonts-emoji dejavu-fonts-ttf liberation-fonts-ttf"
-	[waybar]=Waybar [rofi]=rofi [mako]=mako [lock]="swaylock swayidle" [polkit]=polkit-gnome [swaybg]=swaybg
+	[desktop]="niri kitty xwayland-satellite xdg-desktop-portal-gnome wl-clipboard noto-fonts-ttf noto-fonts-cjk noto-fonts-emoji dejavu-fonts-ttf liberation-fonts-ttf nerd-fonts-symbols-ttf brightnessctl"
+	[waybar]="Waybar playerctl jq" [rofi]="rofi python3-gobject gtk-layer-shell" [mako]=mako [lock]="swaylock swayidle" [polkit]=polkit-gnome [swaybg]=swaybg
 	[sound]="pulseaudio alsa-plugins-pulseaudio pulsemixer sof-firmware"
 	[bluetooth]=bluez [ssh]=openssh [wireguard]=wireguard-tools
 	[neovim]=neovim [btop]=btop [fastfetch]=fastfetch [bashcomp]=bash-completion [fzf]=fzf [tmux]=tmux

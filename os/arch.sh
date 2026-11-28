@@ -23,8 +23,8 @@ UCODE_AMD=amd-ucode
 
 # packages per option (see OPTIONS in install); AUR = built with yay
 declare -A PKG=(
-	[desktop]="niri kitty xwayland-satellite xdg-desktop-portal-gnome wl-clipboard noto-fonts noto-fonts-cjk noto-fonts-emoji ttf-dejavu ttf-liberation"
-	[waybar]=waybar [rofi]=rofi [mako]=mako [lock]="swaylock swayidle" [polkit]=hyprpolkitagent [swaybg]=swaybg
+	[desktop]="niri kitty xwayland-satellite xdg-desktop-portal-gnome wl-clipboard noto-fonts noto-fonts-cjk noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd brightnessctl"
+	[waybar]="waybar playerctl jq" [rofi]="rofi python-gobject gtk-layer-shell" [mako]=mako [lock]="swaylock swayidle" [polkit]=hyprpolkitagent [swaybg]=swaybg
 	[sound]="pulseaudio pulseaudio-alsa pulsemixer sof-firmware" [sound_bt]=pulseaudio-bluetooth
 	[bluetooth]="bluez bluez-utils" [ssh]=openssh [wireguard]=wireguard-tools
 	[neovim]=neovim [btop]=btop [fastfetch]=fastfetch [bashcomp]=bash-completion [fzf]=fzf [tmux]=tmux
