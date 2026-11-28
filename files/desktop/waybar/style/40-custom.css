@@ -43,14 +43,6 @@
 	padding-left: 4px;
 }
 
-#custom-updates {
-	padding-left: 10px;
-	padding-right: 12px;
-	border-radius: 2px;
-	padding-top: 2px;
-	font-size: 16px;
-}
-
 #custom-updates.medium {
 	color: @warn_fg;
 }

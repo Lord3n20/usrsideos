@@ -1,3 +1,18 @@
+/* alle Icon-Module gleich breit eingerückt */
+#temperature,
+#memory,
+#cpu,
+#pulseaudio,
+#network,
+#custom-backlight,
+#battery,
+#bluetooth,
+#custom-flugmodus,
+#custom-nichtstoeren,
+#custom-updates {
+	padding: 0 3px;
+}
+
 #temperature {
 	color: @temp_cool;
 }
@@ -17,12 +32,10 @@
 
 #pulseaudio {
 	color: @vol_fg;
-	padding-right: 5px;
 }
 
 #pulseaudio.muted {
 	color: @vol_fg_muted;
-	padding-right: 5px;
 }
 
 #network {
@@ -57,9 +70,8 @@
 	color: @aus_tuerkis;
 }
 
-#backlight {
+#custom-backlight {
 	color: @backlight_fg;
-	padding-right: 6px;
 }
 
 #disk {
@@ -97,10 +109,6 @@
 }
 
 #bluetooth {
-	font-size: 16px;
-	padding: 0 2px;
-	padding-left: 0;
-	margin: 0;
 	color: @accent;
 }
 
@@ -133,8 +141,6 @@
 }
 
 #custom-flugmodus {
-	font-size: 18px;
-	padding: 0 2px;
 	color: @fg_main;
 }
 
@@ -143,8 +149,6 @@
 }
 
 #custom-nichtstoeren {
-	font-size: 18px;
-	padding: 0 2px;
 	color: @fg_main;
 }
 

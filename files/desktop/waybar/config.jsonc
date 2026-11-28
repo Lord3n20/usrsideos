@@ -14,7 +14,7 @@
 		"custom/spacer",
 		"pulseaudio",
 		"custom/spacer",
-		"backlight",
+		"custom/backlight",
 		"custom/spacer",
 		"custom/nichtstoeren",
 		"custom/spacer",
@@ -37,7 +37,7 @@
 
 	// ---- links ----
 	"custom/system": {
-		"format": "<span rise='500' size='12000'></span>",
+		"format": "<span size='15360'></span>",
 		"tooltip": false,
 		"on-click": "~/.config/waybar/scripts/system.sh"
 	},
@@ -79,15 +79,17 @@
 		"on-click-middle": "~/.config/waybar/scripts/lautstaerke.sh stumm",
 		"tooltip-format": "<b>Lautstärke: {volume} %</b> – {desc}\nKlick: Ausgabe pro Programm · Rad: Lautstärke · Mittelklick: stumm"
 	},
-	"backlight": {
-		"format": "<span size='14592'>{icon}</span>",
-		"format-icons": ["", "", "", "", "", "", "", "", "󰖙"],
-		"tooltip-format": "Helligkeit: {percent} %"
+	// eigenes Modul statt "backlight": das eingebaute schaltet sich auf UsrsideOS ab ("Unknown reason")
+	"custom/backlight": {
+		"exec": "~/.config/waybar/scripts/helligkeit.sh",
+		"return-type": "json",
+		"format": "<span size='15360'>{}</span>"
 	},
 	"custom/nichtstoeren": {
 		"exec": "~/.config/waybar/scripts/nichtstoeren.sh",
 		"exec-if": "command -v makoctl",
 		"return-type": "json",
+		"format": "<span size='15360'>{}</span>",
 		"interval": 30,
 		"signal": 17,
 		"on-click": "~/.config/waybar/scripts/nichtstoeren.sh toggle"
@@ -95,6 +97,7 @@
 	"custom/flugmodus": {
 		"exec": "~/.config/waybar/scripts/flugmodus.sh",
 		"return-type": "json",
+		"format": "<span size='15360'>{}</span>",
 		"interval": "once",
 		"signal": 9,
 		"on-click": "~/.config/waybar/scripts/flugmodus.sh toggle"
@@ -110,11 +113,11 @@
 		"tooltip-format-enumerate-connected-battery": "{device_alias}: Akku {device_battery_percentage} %"
 	},
 	"network": {
-		"format-wifi": "<span rise='700' size='15360'>{icon}</span>",
-		"format-ethernet": "<span rise='700' size='15360'>󰈀</span>",
-		"format-linked": "<span rise='700' size='15360'>󰤫</span>",
-		"format-disconnected": "<span rise='700' size='15360'>󰤮</span>",
-		"format-disabled": "<span rise='700' size='15360'>󰤮</span>",
+		"format-wifi": "<span size='15360'>{icon}</span>",
+		"format-ethernet": "<span size='15360'>󰈀</span>",
+		"format-linked": "<span size='15360'>󰤫</span>",
+		"format-disconnected": "<span size='15360'>󰤮</span>",
+		"format-disabled": "<span size='15360'>󰤮</span>",
 		"format-icons": ["󰤯", "󰤟", "󰤢", "󰤥", "󰤨"],
 		"tooltip-format-wifi": "<b>Netz</b>: {essid}\n<b>IP-Adresse</b>: {ipaddr}\n<b>Signal</b>: {signalStrength} % ({signaldBm} dBm)",
 		"tooltip-format-ethernet": "<b>Kabel</b>: {ifname}\n<b>IP-Adresse</b>: {ipaddr}",
@@ -123,8 +126,8 @@
 		"on-click": "kitty -e iwctl"
 	},
 	"memory": {
-		"format": "<span rise='-800' size='15360'>{icon}</span>{percentage}",
-		"format-icons": "󰘚 ",
+		"format": "{icon} {percentage}",
+		"format-icons": "<span size='15360'>󰘚</span>",
 		"states": { "l0": 0, "l10": 10, "l20": 20, "l30": 30, "l40": 40, "l50": 50, "l60": 60, "l70": 70, "l80": 80, "l90": 90, "l100": 100 },
 		"tooltip-format": "Arbeitsspeicher: {used:0.1f} von {total:0.0f} GB"
 	},
@@ -132,14 +135,14 @@
 		"interval": 15,
 		"states": { "l0": 0, "l10": 10, "l20": 20, "l30": 30, "l40": 40, "l50": 50, "l60": 60, "l70": 70, "l80": 80, "l90": 90, "l100": 100 },
 		"format": "{icon} {usage}",
-		"format-icons": "<span rise='-300' size='14592'>󰍛</span>",
+		"format-icons": "<span size='15360'>󰍛</span>",
 		"tooltip-format": "CPU-Last: {usage} %\nLoad: {load}"
 	},
 	"temperature": {
 		"interval": 30,
 		"critical-threshold": 90,
 		"warning-threshold": 75,
-		"format": "<span size='14592'></span> {temperatureC}",
+		"format": "<span size='15360'></span> {temperatureC}",
 		"tooltip-format": "Temperatur: {temperatureC} °C"
 	},
 	"battery": {
@@ -149,9 +152,9 @@
 			"k20": 20, "k30": 30, "k40": 40, "k50": 50, "k60": 60,
 			"k70": 70, "k80": 80, "k90": 90, "k100": 100
 		},
-		"format": "<span size='14592'>{icon}</span> {capacity}",
-		"format-charging": "<span size='14592'>󰂄</span> {capacity}",
-		"format-plugged": "<span size='14592'>󰚥</span> {capacity}",
+		"format": "<span size='15360'>{icon}</span> {capacity}",
+		"format-charging": "<span size='15360'>󰂄</span> {capacity}",
+		"format-plugged": "<span size='15360'>󰚥</span> {capacity}",
 		"format-icons": ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"],
 		"tooltip-format": "Akku: {capacity} % · {timeTo}"
 	},
