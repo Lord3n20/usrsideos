@@ -1,0 +1,128 @@
+#!/bin/sh
+# usrside-analyze – Startzeiten von UsrsideOS ohne systemd (Gegenstück zu systemd-analyze)
+#
+#   usrside-analyze [time]   Firmware + EFI-Stub + Kernel + rc.start, dazu GPUs und Desktop
+#   usrside-analyze blame    Schritte von rc.start nach Dauer, Dienste und Sitzung nach Startzeit
+#   usrside-analyze chain    alles als Zeitleiste ab Kernelstart
+#
+# Quellen: ACPI-FPDT (/sys/firmware/acpi/fpdt, Firmware), Kernelmeldungen (Kernel, GPUs; ohne Root über
+# sudo -n, sonst ohne), Zeitmarken von rc.start (/run/usrside-start.zeiten), /proc/PID/stat (Prozessstart).
+# Alle Zeiten in Sekunden ab Kernelstart. Nur POSIX-sh + awk (auch BusyBox/musl); Dienste werden unter
+# BusyBox init, runit, s6 und OpenRC erkannt. Unter systemd übernimmt einfach systemd-analyze.
+if [ -d /run/systemd/system ] && command -v systemd-analyze >/dev/null 2>&1; then
+	exec systemd-analyze "$@"
+fi
+set -f
+LC_ALL=C
+export LC_ALL
+ZEITEN=/run/usrside-start.zeiten
+FPDT=/sys/firmware/acpi/fpdt/boot
+HZ=$(getconf CLK_TCK 2>/dev/null) || HZ=100
+
+hilfe() { sed -n '3,6s/^# \{0,1\}//p' "$0"; }
+
+lies_ns() { cat "$FPDT/$1" 2>/dev/null || sudo -n cat "$FPDT/$1" 2>/dev/null; }
+
+# alle Daten einmal sammeln
+sammeln() {
+	KMELD=$(dmesg 2>/dev/null || sudo -n dmesg 2>/dev/null) || KMELD=
+
+	# Prozesse: "start pid ppid uid name" (ohne Kernel-Threads), nach Start sortiert
+	set +f; set -- /proc/[0-9]*; set -f
+	PROZ=$(stat -c '%u %n' "$@" 2>/dev/null | while read -r u d; do
+		read -r st 2>/dev/null <"$d/stat" || continue
+		n=${st#*\(}; n=${n%\)*}
+		# shellcheck disable=SC2086 # gewollt: Felder trennen (set -f ist an)
+		set -- ${st##*) }
+		{ [ "$2" = 2 ] || [ "$2" = 0 ]; } && continue
+		echo "${20} ${d#/proc/} $2 $u $n"
+	done | awk -v hz="$HZ" '{ $1 = sprintf("%.2f", $1 / hz); print }' | sort -n)
+
+	# Kennzahlen: FW (Einschalten → EFI-Stub), STUB (EFI-Stub → Kernel), KERN (Kernel → init), RCEND
+	FW='' STUB=''
+	l=$(lies_ns bootloader_launch_ns) e=$(lies_ns exitbootservice_end_ns)
+	if [ "${l:-0}" -gt 0 ] 2>/dev/null; then
+		FW=$(awk -v l="$l" 'BEGIN { printf "%.3f", l / 1e9 }')
+		[ "${e:-0}" -gt "$l" ] 2>/dev/null && STUB=$(awk -v l="$l" -v e="$e" 'BEGIN { printf "%.3f", (e - l) / 1e9 }')
+	fi
+	KERN=$(printf '%s\n' "$KMELD" | awk -F'[][]' '/Run .* as init process/ { printf "%.3f", $2; exit }')
+	RCEND=
+	if [ -r "$ZEITEN" ]; then
+		[ -n "$KERN" ] || KERN=$(awk '$1 == "beginn" { print $2; exit }' "$ZEITEN")
+		RCEND=$(awk '$1 == "ende" { print $2 }' "$ZEITEN")
+	fi
+	# ohne Zeitmarken: Ende von rc.start ≈ erster Dienst, den init danach startet
+	[ -n "$RCEND" ] || RCEND=$(dienste | awk '{ print $1; exit }')
+}
+
+# Dienste: "start pid name" – Systemprozesse, die init selbst oder ein Aufseher (runit, s6, OpenRC) startet
+dienste() {
+	printf '%s\n' "$PROZ" | awk '
+		{ name[$2] = $5; z[NR] = $0 }
+		END { for (i = 1; i <= NR; i++) { split(z[i], f, " ")
+			if (f[4] >= 1000 || f[5] ~ /^(runsvdir|runsv|s6-svscan|s6-supervise|supervise-daemon)$/) continue
+			if (f[3] == 1 || name[f[3]] ~ /^(runsv|s6-supervise|supervise-daemon)$/) print f[1], f[2], f[5] } }'
+}
+
+# "zeit text" – GPUs (DRM-Treiber fertig) und Desktop der laufenden Sitzung
+meilensteine() {
+	printf '%s\n' "$KMELD" | awk -F'[][]' '/Initialized .* on minor/ && !/simpledrm|intel_vpu/ {
+		s = $0; sub(/.*Initialized /, "", s); sub(/ [0-9.]+ for /, " ", s); sub(/ on minor.*/, "", s)
+		printf "%.3f GPU bereit: %s\n", $2, s }'
+	printf '%s\n' "$PROZ" | awk '$4 >= 1000 && ($5 == "niri" || $5 == "waybar") && !g[$5]++ {
+		print $1, ($5 == "niri" ? "niri gestartet" : "waybar da (Desktop sichtbar)") }'
+}
+
+zeit() {
+	printf '%s %s %s %s\n' "${FW:--}" "${STUB:--}" "${KERN:--}" "${RCEND:--}" | awk '{
+		if ($1 != "-") { t = t sprintf("%.3fs (Firmware) + ", $1); s += $1 }
+		if ($2 != "-") { t = t sprintf("%.3fs (EFI-Stub) + ", $2); s += $2 }
+		if ($3 != "-") { t = t sprintf("%.3fs (Kernel)", $3); s += $3
+			if ($4 != "-") { t = t sprintf(" + %.3fs (rc.start)", $4 - $3); s += $4 - $3 } }
+		printf "Start in %s = %.3fs\n", t, s }'
+	[ -n "$FW" ] || echo "  (keine Firmware-Zeiten: $FPDT fehlt)"
+	[ -n "$KMELD" ] || echo "  (keine Kernelmeldungen lesbar – Kernelzeit aus rc.start, als root genauer)"
+	[ -r "$ZEITEN" ] || echo "  (rc.start ohne Zeitmarken – Ende geschätzt über den ersten Dienst)"
+	meilensteine | sort -n | awk '{ t = $1; $1 = ""; m = substr($0, 2)
+		printf "%-40s nach %.2fs\n", m, t
+		if (m ~ /^niri/ && t > 120) print "  (niri wurde seit dem Start neu gestartet – das ist die laufende Sitzung)" }'
+}
+
+blame() {
+	if [ -r "$ZEITEN" ]; then
+		echo "rc.start, Schritte nacheinander:"
+		awk 'NR > 1 && $1 != "ende" { printf "%8.0fms  %s\n", ($2 - t) * 1000, $1 } { t = $2 }' "$ZEITEN" | sort -rn
+	else
+		echo "rc.start: keine Zeitmarken ($ZEITEN fehlt)"
+	fi
+	echo
+	echo "Dienste (gestartet nach; spätere Zeit = neu gestartet):"
+	dienste | while read -r t p n; do
+		a=$(tr '\0' ' ' 2>/dev/null <"/proc/$p/cmdline") || continue
+		printf '%7.2fs  %-16s %.60s\n' "$t" "$n" "$a"
+	done
+	echo
+	echo "Sitzung:"
+	printf '%s\n' "$PROZ" | awk '$4 >= 1000 && $5 ~ /^(niri|waybar|mako|swaybg|swayidle|pulseaudio|pipewire|wireplumber|kitty)$/ && !g[$5]++ {
+		printf "%7.2fs  %s\n", $1, $5 }'
+}
+
+chain() {
+	{
+		[ -n "$FW" ] && awk -v f="$FW" -v s="${STUB:-0}" 'BEGIN { printf "%.3f Einschalten, Firmware startet\n", -(f + s) }'
+		[ -n "$STUB" ] && echo "-$STUB Firmware fertig, EFI-Stub lädt den Kernel"
+		echo "0 Kernel startet"
+		[ -n "$KERN" ] && echo "$KERN init startet rc.start"
+		[ -r "$ZEITEN" ] && awk 'NR > 1 { printf "%s   %s fertig (+%.0fms)\n", $2, ($1 == "ende" ? "rc.start" : $1), ($2 - t) * 1000 } { t = $2 }' "$ZEITEN"
+		dienste | awk '{ print $1, "Dienst " $3 }'
+		meilensteine
+	} | sort -s -n | awk '{ t = $1; $1 = ""; printf "%9.3fs %s\n", t, substr($0, 2) }'
+}
+
+case ${1:-time} in
+	time) sammeln; zeit ;;
+	blame) sammeln; blame ;;
+	chain|critical-chain) sammeln; chain ;;
+	-h|--help|help) hilfe ;;
+	*) hilfe >&2; exit 1 ;;
+esac
