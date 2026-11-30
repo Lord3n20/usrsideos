@@ -319,6 +319,7 @@ apply_profile() {
 	if [[ $mode == force ]]; then AUTOLOGIN="" USRKRNL="" H_STROM="" H_AKKULOG="" H_LUEFTER="" H_EGPU="" H_NIRI=""; fi
 	[[ -z $AUTOLOGIN ]] || EXPL[autologin]=1
 	[[ -z $H_NIRI ]] || EXPL[h_niri]=1
+	[[ -z $H_EGPU ]] || EXPL[h_egpu]=1
 	if [[ $p == desktop ]]; then
 		: "${AUTOLOGIN:=1}" "${H_NIRI:=1}"
 		hopd_defaults
@@ -330,19 +331,20 @@ apply_profile() {
 # state of an option or of the pseudo options autologin, h_niri (hopd niri part), extra_aur
 st_on() {
 	case $1 in
-		autologin) ((AUTOLOGIN)) ;; h_niri) ((H_NIRI)) ;; extra_aur) ((${#EXTRA_AUR[@]})) ;; *) opt_on "$1" ;;
+		autologin) ((AUTOLOGIN)) ;; h_niri) ((H_NIRI)) ;; h_egpu) ((H_EGPU)) ;; extra_aur) ((${#EXTRA_AUR[@]})) ;; *) opt_on "$1" ;;
 	esac
 }
 st_set() {   # $1 key, $2 0/1 (extra_aur is never switched)
-	case $1 in autologin) AUTOLOGIN=$2 ;; h_niri) H_NIRI=$2 ;; extra_aur) ;; *) SEL[$1]=$2 ;; esac
+	case $1 in autologin) AUTOLOGIN=$2 ;; h_niri) H_NIRI=$2 ;; h_egpu) H_EGPU=$2 ;; extra_aur) ;; *) SEL[$1]=$2 ;; esac
 }
 st_label() {
 	local l
 	case $1 in
-		autologin) echo "autologin + niri" ;; h_niri) echo "hopd niri part" ;; extra_aur) echo "the aur: packages" ;; *) l=$(opt_label "$1"); echo "${l%% (*}" ;;
+		autologin) echo "autologin + niri" ;; h_niri) echo "hopd niri part" ;; h_egpu) echo "hopd eGPU part" ;; extra_aur) echo "the aur: packages" ;; *) l=$(opt_label "$1"); echo "${l%% (*}" ;;
 	esac
 }
-# "needs" relations: option requirements, AUR packages -> yay, autologin/hopd niri part -> desktop
+# "needs" relations: option requirements, AUR packages -> yay, autologin/hopd niri part -> desktop,
+# hopd eGPU part -> NVIDIA driver + bolt
 st_edges() {
 	local i k r
 	for ((i = 0; i < ${#OPTIONS[@]}; i += 4)); do
@@ -351,6 +353,8 @@ st_edges() {
 		[[ -z ${AUR[$k]:-} ]] || echo "$k yay"
 	done
 	echo "autologin desktop"; echo "h_niri desktop"; echo "extra_aur yay"
+	# an eGPU behind Thunderbolt is invisible on the live medium until authorized: the eGPU part brings its driver
+	echo "h_egpu nvidia"; echo "h_egpu bolt"
 }
 
 # Makes the selection consistent. An explicitly chosen value (answers key, change in the menu) always
@@ -500,6 +504,7 @@ m_hopd() {
 		case $t in strom) H_STROM=$v ;; akkulog) H_AKKULOG=$v ;; luefter) H_LUEFTER=$v ;; egpu) H_EGPU=$v ;; niri) H_NIRI=$v ;; esac
 	done
 	opt_on desktop && EXPL[h_niri]=1
+	has_thunderbolt && EXPL[h_egpu]=1
 	((H_STROM || H_NIRI)) || return 0
 	vals=$(dlg --title "hopd – values" --form "Power in watts (Intel only, RAPL). Brightness -1 = leave alone.\nMode e.g. 2560x1600@60, empty = leave alone. Panel: niri name of the built-in screen." 20 78 9 \
 		"Long-term power on AC (PL1)"  1 1 "$H_PL1_AC" 1 34 6 4 \
