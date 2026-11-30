@@ -73,6 +73,19 @@ static int gpu_wahl(int argc, char **argv)
 }
 
 /* ---------- niri-start ---------- */
+/* niris Ausgabe nach ~/.cache/niri.log (statt auf tty1, wo sie beim Absturz verloren geht);
+ * die vorige Sitzung bleibt als niri.log.1 – nach einem Absturz steht der Grund dort */
+static void n_niri_log(void)
+{
+	const char *h = getenv("HOME"); char log[300], alt[310];
+	if (!h) return;
+	snprintf(log, sizeof log, "%s/.cache/niri.log", h);
+	snprintf(alt, sizeof alt, "%s.1", log);
+	rename(log, alt);
+	int l = open(log, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (l >= 0) { dup2(l, 1); dup2(l, 2); close(l); }
+	if (!getenv("RUST_BACKTRACE")) setenv("RUST_BACKTRACE", "1", 1); /* Panics mit Rückverfolgung */
+}
 static int niri_start(int argc, char **argv)
 {
 	char neu[300]; const char *rt = getenv("XDG_RUNTIME_DIR");
@@ -83,7 +96,7 @@ static int niri_start(int argc, char **argv)
 		gpu_wahl(0, NULL);
 		if (trocken) { meld("  starte niri --session"); return 0; }
 		pid_t p = fork();
-		if (p == 0) { execlp("niri", "niri", "--session", (char *)NULL); _exit(127); }
+		if (p == 0) { n_niri_log(); execlp("niri", "niri", "--session", (char *)NULL); _exit(127); }
 		if (p > 0) waitpid(p, NULL, 0);
 		setenv("NIRI_ERSTSTART", "0", 1);
 		if (!da(neu)) return 0; /* kein Neustart-Wunsch → Sitzung endet, getty meldet neu an */
