@@ -570,6 +570,16 @@ os_sound() {
 		in_target systemctl --global enable pulseaudio.socket
 	else
 		[[ -z $1 ]] || echo 'spawn-at-startup "pulseaudio" "--start" "--exit-idle-time=-1"' >>"$1"
+		# Arch's client.conf has "autospawn = no" (it relies on the systemd socket): without it a crashed
+		# or never started daemon stays gone and pulsemixer/pactl only get "Connection refused"
+		install -Dm644 /dev/stdin "$MNT/etc/pulse/client.conf.d/50-usrside-autospawn.conf" <<'EOF'
+# UsrsideOS: no systemd user socket – clients (pulsemixer, pactl …) start PulseAudio themselves if it is not running
+autospawn = yes
+EOF
+		install -Dm644 /dev/stdin "$MNT/etc/pulse/daemon.conf.d/50-usrside.conf" <<'EOF'
+# UsrsideOS: an autospawned daemon keeps running when idle, like the one started by niri
+exit-idle-time = -1
+EOF
 	fi
 	wp_no_audio
 }
