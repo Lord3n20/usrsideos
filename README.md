@@ -186,6 +186,10 @@ usrkrnl has no initramfs, so it builds the root filesystem into the kernel (`CON
   (the old command line: `cat /proc/cmdline` on the running system).
 - New hardware later? Plug the device in, use it, then run `~/usrsideos/usrkrnl/setup`.
 - Kernel update: `git -C ~/usrsideos pull && ~/usrsideos/usrkrnl/setup`.
+- Boot time: `usrside-analyze` (like `systemd-analyze`: `time`, `blame`, `chain`). Firmware time from
+  the ACPI FPDT, kernel time and GPUs from the kernel log (as root, or via `sudo -n`), services under
+  BusyBox init, runit, s6 and OpenRC from `/proc`; on pure UsrsideOS `rc.start` also writes per-step
+  marks to `/run/usrside-start.zeiten`. Under systemd it simply runs `systemd-analyze`.
 
 ## usrkrnl
 

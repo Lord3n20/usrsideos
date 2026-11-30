@@ -724,6 +724,8 @@ base_system() {
 	# name, fastfetch logo
 	install -Dm644 "$HERE/files/logo.txt" "$MNT/usr/share/usrsideos/logo.txt"
 	install -Dm644 "$HERE/files/logo-small.txt" "$MNT/usr/share/usrsideos/logo-small.txt"
+	# boot times like systemd-analyze, for every init (under systemd it hands over to systemd-analyze)
+	install -Dm755 "$HERE/files/usrside-analyze" "$MNT/usr/local/bin/usrside-analyze"
 	rm -f "$MNT/etc/os-release"
 	sed "s/^ID_LIKE=.*/ID_LIKE=${OS_LIKE:-$OS}/" "$HERE/files/os-release" >"$MNT/etc/os-release"
 
