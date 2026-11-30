@@ -127,7 +127,7 @@
 	},
 	"memory": {
 		"format": "{icon} {percentage}",
-		"format-icons": "<span size='15360'>󰘚</span>",
+		"format-icons": "<span size='15360' line_height='0.8' rise='-2000'>󰘚</span>",
 		"states": { "l0": 0, "l10": 10, "l20": 20, "l30": 30, "l40": 40, "l50": 50, "l60": 60, "l70": 70, "l80": 80, "l90": 90, "l100": 100 },
 		"tooltip-format": "Arbeitsspeicher: {used:0.1f} von {total:0.0f} GB"
 	},
@@ -135,14 +135,14 @@
 		"interval": 15,
 		"states": { "l0": 0, "l10": 10, "l20": 20, "l30": 30, "l40": 40, "l50": 50, "l60": 60, "l70": 70, "l80": 80, "l90": 90, "l100": 100 },
 		"format": "{icon} {usage}",
-		"format-icons": "<span size='15360'>󰍛</span>",
+		"format-icons": "<span size='15360' line_height='0.8' rise='-2000'>󰍛</span>",
 		"tooltip-format": "CPU-Last: {usage} %\nLoad: {load}"
 	},
 	"temperature": {
 		"interval": 30,
 		"critical-threshold": 90,
 		"warning-threshold": 75,
-		"format": "<span size='15360'></span> {temperatureC}",
+		"format": "<span size='15360' line_height='0.8' rise='-2000'></span> {temperatureC}",
 		"tooltip-format": "Temperatur: {temperatureC} °C"
 	},
 	"battery": {
@@ -152,9 +152,9 @@
 			"k20": 20, "k30": 30, "k40": 40, "k50": 50, "k60": 60,
 			"k70": 70, "k80": 80, "k90": 90, "k100": 100
 		},
-		"format": "<span size='15360'>{icon}</span> {capacity}",
-		"format-charging": "<span size='15360'>󰂄</span> {capacity}",
-		"format-plugged": "<span size='15360'>󰚥</span> {capacity}",
+		"format": "<span size='15360' line_height='0.8' rise='-2000'>{icon}</span> {capacity}",
+		"format-charging": "<span size='15360' line_height='0.8' rise='-2000'>󰂄</span> {capacity}",
+		"format-plugged": "<span size='15360' line_height='0.8' rise='-2000'>󰚥</span> {capacity}",
 		"format-icons": ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"],
 		"tooltip-format": "Akku: {capacity} % · {timeTo}"
 	},
