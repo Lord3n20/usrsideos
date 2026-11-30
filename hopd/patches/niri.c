@@ -68,7 +68,7 @@ static int gpu_wahl(int argc, char **argv)
 	         *gpu ? "  render-drm-device \"" : "", gpu, *gpu ? "\"\n" : "");
 	snprintf(p, sizeof p, "%s/gpu.kdl", dir);
 	datei_ersetzen(p, k, 0644);
-	printf("niri rendert auf: %s\n", *gpu ? gpu : "Intel (iGPU)");
+	if (argv) printf("niri rendert auf: %s\n", *gpu ? gpu : "Intel (iGPU)"); /* nicht aus niri-start: tty1 bleibt still */
 	return 0;
 }
 
