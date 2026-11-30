@@ -165,6 +165,13 @@ os_prepare() {
 		USRKRNL=1
 		log "NVIDIA/TUXEDO drivers selected: usrkrnl switched on (DKMS modules are built against usrkrnl)"
 	fi
+	# silent boot to the desktop: kernel/udev only errors, no blinking console cursor before niri
+	if ((AUTOLOGIN)) && opt_on desktop; then
+		local a
+		for a in loglevel=3 udev.log_level=3 vt.global_cursor_default=0; do
+			[[ " $KERNEL_ARGS " == *" ${a%%=*}="* ]] || KERNEL_ARGS+=" $a"
+		done
+	fi
 	ip=$(usrside_init_path "$INIT")
 	[[ " $KERNEL_ARGS " == *" init="* ]] || KERNEL_ARGS+=" init=$ip"
 	log "UsrsideOS: init $INIT ($ip), libc $LIBC, userland $PROFIL"
@@ -450,11 +457,17 @@ dbus-uuidgen --ensure
 exec dbus-daemon --system --nofork --nopidfile
 EOF
 	# tty1: login (autologin into niri with the desktop); BusyBox init has its own tty1 line in /etc/inittab
+	# silent autologin: no issue, hostname or login prompt, login -f directly; .hushlogin hides "Last login"
 	local auto=""
-	((AUTOLOGIN)) && opt_on desktop && auto="--autologin $USERNAME "
+	if ((AUTOLOGIN)) && opt_on desktop; then
+		auto="--noissue --nohostname --skip-login --nonewline --login-options \"-f $USERNAME\" "
+		as_user "touch ~/.hushlogin"
+	fi
 	if [[ $INIT == busybox ]]; then
 		sed -i "s|^tty1::respawn:.*|tty1::respawn:/usr/bin/agetty $auto--noclear tty1 linux|" "$MNT/etc/inittab"
 		grep -q '^tty1::respawn:/usr/bin/agetty' "$MNT/etc/inittab" || die "/etc/inittab: no tty1 line"
+		# silent boot: rc.start output (udev, mdev, start.d) not on the console (/dev comes from DEVTMPFS_MOUNT)
+		[[ -z $auto ]] || sed -i 's|^::sysinit:/usr/lib/usrside/rc.start$|::sysinit:/usr/lib/usrside/rc.start >/dev/null 2>\&1|' "$MNT/etc/inittab"
 	else
 		usrside_sv getty-tty1 <<EOF
 #!/bin/sh
