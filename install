@@ -606,7 +606,9 @@ partition() {
 	fi
 	mount --mkdir -t vfat -o fmask=0077,dmask=0077 "$ESP" "$MNT/boot"
 	PARTUUID=$(blkid -s PARTUUID -o value "$ROOT")
-	ROOT_CMDLINE="root=PARTUUID=$PARTUUID rw$flags rootfstype=$FS $KERNEL_ARGS"
+	# rootwait: the fallback entry may boot a kernel without initramfs (UsrsideOS live kernel), which
+	# would otherwise try to mount the root fs before the NVMe/USB disk is ready (kernel panic)
+	ROOT_CMDLINE="root=PARTUUID=$PARTUUID rw rootwait$flags rootfstype=$FS $KERNEL_ARGS"
 }
 
 repo_list() {   # sets REPO from the settings; $1 = all: both microcode and root fs packages (--print-packages)
@@ -894,6 +896,7 @@ kernel() {
 	local start why; start=$(($(wc -l <"$LOG") + 1))
 	if as_user "~/usrsideos/usrkrnl/setup --base ~/.config/usrkrnl/base.config --modules ~/.config/usrkrnl/iso-lsmod --cmdline '$KERNEL_ARGS' --label UsrsideOS --bootnext"; then
 		install -Dm755 "$HERE/files/usrkrnl-confirm" "$MNT/usr/local/bin/usrkrnl-confirm"
+		mkdir -p "$MNT/var/lib/usrkrnl" && : >"$MNT/var/lib/usrkrnl/confirm-pending"
 		os_confirm_service
 		# the distribution kernel + initramfs from now on only as a frozen emergency backup:
 		# package held, no initramfs is ever generated again (not even by firmware updates)

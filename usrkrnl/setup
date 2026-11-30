@@ -522,6 +522,16 @@ if [[ -z $entry ]]; then
 	msg "UEFI entry Boot$entry \"$LABEL\" created (not in BootOrder)"
 fi
 if ((BOOTNEXT)); then
+	# a rebuilt usrkrnl that is already the default would be retried forever if it is broken: move it
+	# behind the other entries and let usrkrnl-confirm (installed by the installer, runs at every boot)
+	# put it first again after it has started once. Without usrkrnl-confirm the order stays as it is.
+	order=$(efibootmgr | awk '/^BootOrder/ { print $2 }')
+	rest=$(tr ',' '\n' <<<"$order" | grep -vix "$entry" | paste -sd, - || true)
+	if [[ -x /usr/local/bin/usrkrnl-confirm && ${order%%,*} == "$entry" && -n $rest ]]; then
+		$SUDO install -Dm644 /dev/null /var/lib/usrkrnl/confirm-pending
+		$SUDO efibootmgr -q -o "$rest,$entry"
+		msg "usrkrnl moved to the end of BootOrder until it has booted once (usrkrnl-confirm)"
+	fi
 	$SUDO efibootmgr -q -n "$entry"
 	msg "Next reboot starts usrkrnl once. If it fails, the reboot after that uses your old kernel."
 fi
