@@ -36,8 +36,32 @@ static int e_nvidia(void)
 }
 static int e_cmd_da(void) { return da(E_CMD); }
 static int e_warte(double s, int (*f)(void)) { for (int n = (int)(s * 5); n > 0; n--) { if (f()) return 1; schlaf(0.2); } return f(); }
+/* Frisch installiert kennt boltd das Gehäuse nicht (authorized=0, ohne Freigabe kein PCIe-Tunnel).
+ * Mit dem eGPU-Teil gilt ein am Port steckendes TB-Gerät als gewollt: per sysfs freigeben (Sicherheitsstufe
+ * „user“), dauerhaft eintragen macht e_eintragen, sobald boltd per D-Bus erreichbar ist. */
+static void e_freigeben(void)
+{
+	char b[8];
+	JEDES(a, "/sys/bus/thunderbolt/devices/*-*/authorized")
+		if (lies(a, b, sizeof b) > 0 && b[0] == '0') meld(schreib(a, "1") ? "TB-Gerät %s nicht freigegeben" : "TB-Gerät %s freigegeben", a);
+}
+static void e_eintragen(void)
+{
+	char u[64], st[160], *a[] = { "boltctl", "enroll", "--policy", "auto", u, NULL };
+	if (access("/usr/bin/boltctl", X_OK)) return;
+	JEDES(d, "/sys/bus/thunderbolt/devices/*-[1-9]") {
+		char p[300]; snprintf(p, sizeof p, "%s/unique_id", d);
+		if (lies(p, u, sizeof u) <= 0) continue;
+		u[strcspn(u, "\n")] = 0;
+		snprintf(st, sizeof st, "/var/lib/boltd/devices/%s", u);
+		if (da(st)) continue;
+		for (int i = 0; i < 100 && !da("/run/dbus/system_bus_socket"); i++) schlaf(0.2);   /* Boot: dbus kommt nach rc.start */
+		meld(starte(a) ? "bolt: %s nicht eingetragen" : "bolt: %s dauerhaft eingetragen (policy auto)", u);
+	}
+}
 static int e_fertig(const char *w)
 {
+	e_freigeben();
 	if (e_warte(10, e_nvidia)) meld("%s – NVIDIA-Render-Node da (%.2f s)", w, e_up());
 	else meld("%s – aber NVIDIA-Treiber nach 10 s nicht bereit (%.2f s)", w, e_up());
 	return 0;
@@ -49,8 +73,16 @@ static int egpu_befehl(int argc, char **argv)
 {
 	if (geteuid() && !trocken) stirb("braucht root");
 	if (!trocken) { mkdir("/run/hopd", 0755); unlink("/run/hopd/egpu-fertig"); close(open("/run/hopd/egpu-laeuft", O_CREAT | O_WRONLY, 0644)); }
+	/* Boot ohne systemd: rc.start ruft uns synchron auf – im Hintergrund weiterlaufen, damit der Start
+	 * nicht wartet (gpu-wahl wartet ohnehin auf egpu-fertig). Unter systemd bleibt der oneshot im Vordergrund. */
+	int boot = argc < 2 || strcmp(argv[1], "jetzt");
+	if (boot && !trocken && access("/run/systemd/system", F_OK)) {
+		pid_t p = fork();
+		if (p > 0) return 0;
+		if (p == 0) setsid();
+	}
 	int r = egpu_weck(argc, argv);
-	if (!trocken) { rename("/run/hopd/egpu-laeuft", "/run/hopd/egpu-fertig"); }
+	if (!trocken) { rename("/run/hopd/egpu-laeuft", "/run/hopd/egpu-fertig"); if (e_geraet()) e_eintragen(); }
 	return r;
 }
 static int egpu_weck(int argc, char **argv)
