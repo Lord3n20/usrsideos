@@ -168,7 +168,10 @@ usrkrnl has no initramfs, so it builds the root filesystem into the kernel (`CON
   update (or `apk fix linux-lts`).
 - The first reboot uses usrkrnl **once**. If it boots, `usrkrnl-confirm` makes it the default
   (BootOrder: usrkrnl, then the distribution kernel). If it does not, the next boot uses the
-  distribution kernel again.
+  distribution kernel again. A later rebuild with `usrkrnl/setup --bootnext` does the same: usrkrnl
+  moves behind the fallback entry until it has booted once, then `usrkrnl-confirm` (runs at every
+  boot, acts only on `/var/lib/usrkrnl/confirm-pending`) puts it first again. The fallback entry
+  always has `rootwait`, so a fallback kernel without initramfs finds the root disk.
 - With usrkrnl the distribution kernel is a **frozen emergency backup from the installation**: it is
   not updated any more and no initramfs is generated again, not even by firmware or other package
   updates (`linux-firmware` keeps being updated). Held: Arch `IgnorePkg = linux linux-headers` in

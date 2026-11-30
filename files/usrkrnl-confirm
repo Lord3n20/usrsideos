@@ -1,7 +1,10 @@
 #!/bin/sh
-# Runs at boot until usrkrnl has started once, then makes it the default and removes itself.
-# If the machine booted the distribution kernel instead (usrkrnl broken), nothing changes.
+# Runs at every boot. After a new usrkrnl was installed (usrkrnl/setup --bootnext or the installer
+# leave /var/lib/usrkrnl/confirm-pending), the first successful start of usrkrnl makes it the default.
+# If the machine booted another kernel instead (usrkrnl broken), nothing changes and the mark stays.
 set -eu
+mark=/var/lib/usrkrnl/confirm-pending
+[ -e "$mark" ] || exit 0
 case $(uname -r) in *-usr) ;; *) exit 0 ;; esac
 new=$(efibootmgr -v | grep -iF 'EFI\usrkrnl\vmlinuz-usr.efi' | sed -nE 's/^Boot([0-9A-Fa-f]{4}).*/\1/p' | head -n1)
 [ -n "$new" ] || exit 0
@@ -10,10 +13,5 @@ cur=$(efibootmgr | sed -n 's/^BootCurrent: *//p')
 [ -z "$cur" ] || [ "$cur" = "$new" ] || exit 0
 old=$(efibootmgr | awk '/^BootOrder/ { print $2 }' | tr ',' '\n' | grep -vix "$new" | paste -sd, -)
 efibootmgr -q -o "$new${old:+,$old}"
-# whatever started this script (systemd, OpenRC local.d, runit rc.local): only once
-if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
-	systemctl disable usrkrnl-confirm.service >/dev/null 2>&1 || true
-fi
-rm -f /etc/local.d/usrkrnl-confirm.start /etc/usrside/start.d/90-usrkrnl-confirm.sh
-[ -f /etc/rc.local ] && sed -i '/usrkrnl-confirm/d' /etc/rc.local
+rm -f "$mark"
 echo "usrkrnl is now the default (Boot$new)."
