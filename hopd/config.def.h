@@ -13,7 +13,7 @@ static const char *strom_epp[3]      = { "balance_performance", "power", "balanc
 static const int   strom_maxperf[3]  = { 100, 60, 100 }; /* intel_pstate max_perf_pct */
 static const int   strom_turbo[3]    = { 1, 0, 1 };
 static const char *strom_profil[3]   = { "performance", "low-power", "balanced" }; /* ACPI platform_profile, falls vorhanden */
-static const char *strom_aspm[3]     = { "default", "powersupersave", "powersupersave" };
+static const char *strom_aspm[3]     = { "default", "powersupersave", "performance" }; /* eGPU: ASPM aus – L0s/L1 auf der TB-Strecke → NVIDIA „Flip event timeout“, niri stirbt (30.11.) */
 static const int   strom_nur_e[3]    = { 0, 0, 0 };     /* Programme, IRQs, Workqueues nur auf E-Kernen (Intel-Hybrid, spart ~1 W) @ */
 static const int   strom_hell[3]     = { -1, 40, 40 };  /* Helligkeit in %, -1 = nicht anfassen @ */
 static const int   strom_writeback[3] = { 500, 1500, 1500 }; /* vm.dirty_writeback_centisecs */
