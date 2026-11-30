@@ -466,8 +466,6 @@ EOF
 	if [[ $INIT == busybox ]]; then
 		sed -i "s|^tty1::respawn:.*|tty1::respawn:/usr/bin/agetty $auto--noclear tty1 linux|" "$MNT/etc/inittab"
 		grep -q '^tty1::respawn:/usr/bin/agetty' "$MNT/etc/inittab" || die "/etc/inittab: no tty1 line"
-		# silent boot: rc.start output (udev, mdev, start.d) not on the console (/dev comes from DEVTMPFS_MOUNT)
-		[[ -z $auto ]] || sed -i 's|^::sysinit:/usr/lib/usrside/rc.start$|::sysinit:/usr/lib/usrside/rc.start >/dev/null 2>\&1|' "$MNT/etc/inittab"
 	else
 		usrside_sv getty-tty1 <<EOF
 #!/bin/sh
