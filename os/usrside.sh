@@ -466,10 +466,18 @@ EOF
 	if [[ $INIT == busybox ]]; then
 		sed -i "s|^tty1::respawn:.*|tty1::respawn:/usr/bin/agetty $auto--noclear tty1 linux|" "$MNT/etc/inittab"
 		grep -q '^tty1::respawn:/usr/bin/agetty' "$MNT/etc/inittab" || die "/etc/inittab: no tty1 line"
+		# tty2: normal login (password) as a way out when the desktop on tty1 crashes
+		grep -q '^tty2::' "$MNT/etc/inittab" ||
+			sed -i '/^tty1::respawn:/a tty2::respawn:/usr/bin/agetty --noclear tty2 linux' "$MNT/etc/inittab"
 	else
 		usrside_sv getty-tty1 <<EOF
 #!/bin/sh
 exec /usr/bin/agetty $auto--noclear tty1 linux
+EOF
+		usrside_sv getty-tty2 <<'EOF'
+#!/bin/sh
+# normal login (password) as a way out when the desktop on tty1 crashes
+exec /usr/bin/agetty --noclear tty2 linux
 EOF
 	fi
 	# without logind: efivarfs (efibootmgr, usrkrnl), XDG_RUNTIME_DIR for every user
@@ -516,7 +524,7 @@ exec busybox ntpd -n -p pool.ntp.org
 SV
 		s+=(ntpd)
 	fi
-	[[ $INIT == busybox ]] || s+=(getty-tty1)
+	[[ $INIT == busybox ]] || s+=(getty-tty1 getty-tty2)
 	os_enable "${s[@]}"
 }
 
