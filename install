@@ -754,7 +754,21 @@ desktop() {
 
 # UsrsideOS: start niri right away on tty1. Only from the interactive login shell: niri-session
 # re-executes itself through "\$SHELL -l -c", which reads this file again and would loop forever.
-if [[ \$- == *i* && -z \${WAYLAND_DISPLAY:-} && \$(tty) == /dev/tty1 ]]; then $SESSION_CMD; fi
+# Never an open shell on tty1: after niri ends (or crashes) the shell logs out and getty starts again.
+# Crash loop (3 starts within 2 min): no restart, only a hint – repair on tty2 (Ctrl+Alt+F2).
+if [[ \$- == *i* && -z \${WAYLAND_DISPLAY:-} && \$(tty) == /dev/tty1 ]]; then
+	trap 'exit 1' INT QUIT TSTP TERM HUP
+	_z=\${XDG_RUNTIME_DIR:-/tmp}/niri-starts-\$(id -u); _n=\$(date +%s)
+	_s=\$(awk -v n="\$_n" 'n-\$1<120' "\$_z" 2>/dev/null); printf '%s\\n' \$_s "\$_n" >"\$_z" 2>/dev/null
+	if [[ \$(printf '%s\\n' \$_s | grep -c .) -ge 3 ]]; then
+		clear; printf '\\n  niri crashed several times and is not restarted.\\n'
+		printf '  Repair: Ctrl+Alt+F2 (login on tty2), log: ~/.cache/niri.log\\n'
+		printf '  Try again: Enter\\n'
+		read -r _ || exit 1; : >"\$_z"; exit 0
+	fi
+	$SESSION_CMD
+	sleep 2; exit 1
+fi
 EOF
 	fi
 	os_chroot chown -R "$USERNAME:$USERNAME" "/home/$USERNAME"

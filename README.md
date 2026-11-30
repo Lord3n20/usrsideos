@@ -29,7 +29,7 @@ Set disk, user etc. in the menu, then **Install**. The disk is erased completely
 | Menu entry | What happens |
 |---|---|
 | Profile | `minimal` (default) or `desktop`, presets everything below |
-| Autologin + niri | tty1 logs in by itself and starts niri (needs the niri desktop); on pure UsrsideOS a silent boot (loglevel=3, no login messages, no console cursor; with `quiet` rc.start logs to /run/rc.start.log, s6 to /run/uncaught-logs) |
+| Autologin + niri | tty1 logs in by itself and starts niri (needs the niri desktop); never an open shell on tty1, after 3 crashes in 2 min only a hint instead of a restart loop, tty2 = normal login to repair (pure UsrsideOS); on pure UsrsideOS a silent boot (loglevel=3, no login messages, no console cursor; with `quiet` rc.start logs to /run/rc.start.log, s6 to /run/uncaught-logs) |
 | hopd | only the selected parts are compiled in; values (watts, brightness, panel) are asked for |
 | Packages | every option on its own (see the table below), plus your own packages (Arch: prefix `aur:` = AUR) |
 | Filesystem | btrfs (subvolumes, compression) or XFS, see [Filesystem](#filesystem) |
