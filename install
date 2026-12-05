@@ -770,6 +770,13 @@ if [[ \$- == *i* && -z \${WAYLAND_DISPLAY:-} && \$(tty) == /dev/tty1 ]]; then
 		printf '  Try again: Enter\\n'
 		read -r _ || exit 1; : >"\$_z"; exit 0
 	fi
+	# Autologin can be faster than the graphics driver (xe needs ~7 s for its firmware, simpledrm is gone
+	# by then): niri would fail with "couldn't find a GPU". Wait up to 30 s for a PCI GPU known to udev.
+	for ((_i = 0; _i < 300; _i++)); do
+		compgen -G '/sys/class/drm/card[0-9]/device/vendor' >/dev/null &&
+			{ [[ ! -e /run/udev/control ]] || compgen -G '/run/udev/data/c226:[0-9]' >/dev/null; } && break
+		sleep 0.1
+	done
 	$SESSION_CMD
 	sleep 2; exit 1
 fi
