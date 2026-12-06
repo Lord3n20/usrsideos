@@ -50,6 +50,20 @@ static const char *hwmon(const char *name, char *b, size_t n)
 	}
 	return *b ? b : NULL;
 }
+/* Temperatur in m°C, -1 wenn nicht lesbar. hwmon-Nummern wechseln zur Laufzeit (Aufwachen, eGPU,
+ * Modul neu geladen): unter dem alten Pfad liegt dann nichts oder ein anderer Sensor → Name prüfen
+ * und bei Abweichung neu suchen. */
+static long l_temp(const char *name, char *b, size_t n)
+{
+	char p[300], t[32];
+	const char *s = *b ? strrchr(b, '/') : NULL;
+	if (s) snprintf(p, sizeof p, "%.*s/name", (int)(s - b), b);
+	if (!s || lies(p, t, sizeof t) <= 0 || strcmp(t, name)) {
+		if (!hwmon(name, b, n)) return -1;
+		meld("luefter: Sensor %s jetzt %s", name, b);
+	}
+	return lies_zahl(b, -1);
+}
 static int rund(double x) { return (int)(x + 0.5); }
 static double kurve(const struct punkt *k, size_t n, double t)
 {
@@ -101,17 +115,20 @@ static double luefter_tick(double t)
 			if (t > l_bereit_bis) { meld("luefter: /dev/tuxedo_io nicht bereit – Firmware regelt"); return 60; }
 			return 1;
 		}
-		hwmon("coretemp", l_cpu, sizeof l_cpu); hwmon("nvme", l_nvme, sizeof l_nvme);
-		l_t = lies_zahl(l_cpu, 50000) / 1000.0;
-		l_nv = *l_nvme ? lies_zahl(l_nvme, 0) / 1000.0 : 0;
+		long c = l_temp("coretemp", l_cpu, sizeof l_cpu), v = l_temp("nvme", l_nvme, sizeof l_nvme);
+		l_t = (c < 0 ? 50000 : c) / 1000.0;
+		l_nv = v < 0 ? 0 : v / 1000.0;
 		l_alt = l_nvme_zeit = t;
 		meld("luefter: übernimmt");
 	}
 	double dt = t - l_alt; if (dt < 0.1) dt = 0.1;
 	l_alt = t;
-	double roh = lies_zahl(l_cpu, 50000) / 1000.0, f = dt / luefter_tau;
+	long c = l_temp("coretemp", l_cpu, sizeof l_cpu);
+	double roh = c < 0 ? l_t : c / 1000.0, f = dt / luefter_tau; /* unlesbar: letzten Wert halten, nicht 50 °C */
+	static int l_blind;
+	if ((c < 0) != l_blind) { l_blind = c < 0; meld("luefter: CPU-Temperatur %s", l_blind ? "nicht lesbar – halte letzten Wert" : "wieder lesbar"); }
 	l_t += (roh - l_t) * (f > 1 ? 1 : f);
-	if (*l_nvme && t - l_nvme_zeit >= 60) { l_nv = lies_zahl(l_nvme, 0) / 1000.0; l_nvme_zeit = t; } /* weckt sonst die SSD */
+	if (t - l_nvme_zeit >= 60) { long v = l_temp("nvme", l_nvme, sizeof l_nvme); if (v >= 0) l_nv = v / 1000.0; l_nvme_zeit = t; } /* weckt sonst die SSD */
 
 	int modus = l_modus(), netz = am_netz(), eg = egpu_da();
 	if (t - l_profil_zeit >= 30 || netz != l_profil_netz) {
