@@ -122,12 +122,15 @@ static void strom_anwenden(int z)
 		}
 	}
 	/* 6. Helligkeit direkt in sysfs (kein light/sudo) */
-	int erst = strom_hell[z] >= 0;
+	/* Auf Akku nur einmal beim Start/Abstecken und nur absenken, nicht bei Akku → Akku mit eGPU */
+	int akku = z != NETZ, wechsel = strom_zustand < 0 || strom_zustand == NETZ;
+	int erst = strom_hell[z] >= 0 && (!akku || wechsel);
 	JEDES(d, "/sys/class/backlight/*") if (erst) { /* nur das erste (eingebaute) Panel */
 		snprintf(p, sizeof p, "%s/max_brightness", d);
 		long m = lies_zahl(p, 0), w = m * strom_hell[z] / 100;
+		if (w < 1) w = 1;
 		snprintf(p, sizeof p, "%s/brightness", d);
-		if (m) schreibf(p, "%ld", w < 1 ? 1 : w);
+		if (m && !(akku && lies_zahl(p, m) <= w)) schreibf(p, "%ld", w);
 		erst = 0;
 	}
 	/* 7. Bildwiederholrate in niri, Waybar-Akkuanzeige auffrischen */
