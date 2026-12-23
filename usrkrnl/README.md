@@ -33,8 +33,8 @@ usrkrnl/setup --bootnext
 reboot
 ```
 
-`setup` downloads Linux `KVER` from kernel.org (checked against kernel.org's
-sha256sums), applies `patches/*.patch` and keeps the tree in
+`setup` downloads Linux `KVER` from kernel.org (checked against the checksum `KSUM`
+pinned in the script), applies `patches/*.patch` and keeps the tree in
 `~/.local/src/usrkrnl/linux-KVER` (`USRKRNL_SRC` changes the place, `--tree DIR`
 uses an existing patched tree). Then it takes the config of the running kernel,
 reduces it to the modules in use, applies `usrkrnl.config`, builds the drivers of

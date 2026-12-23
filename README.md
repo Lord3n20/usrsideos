@@ -223,6 +223,9 @@ by [`usrkrnl/setup`](usrkrnl/setup). Details: [usrkrnl/README.md](usrkrnl/README
 
 ## hopd
 
+This copy is a reduced, generic variant; development happens in the author's own `distrohop` tree, which is
+ahead of it (further parts such as `ton`, `wg` and `chromium`).
+
 A small daemon in C (dwm style: settings in `config.h`, parts in `patches.h`, rebuild with `make`).
 Installed to `/usr/local/src/hopd`. Its commands and config names are German.
 
