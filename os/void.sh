@@ -189,7 +189,7 @@ os_hopd_service() {
 
 os_confirm_service() {
 	[[ -f $MNT/etc/rc.local ]] || printf '#!/bin/sh\n' >"$MNT/etc/rc.local"
-	echo '/usr/local/bin/usrkrnl-confirm' >>"$MNT/etc/rc.local"
+	echo 'setsid /usr/local/bin/usrkrnl-confirm >/dev/null 2>&1 </dev/null &' >>"$MNT/etc/rc.local"
 }
 
 os_finish() { :; }   # resolv.conf is written by openresolv (iwd) from now on

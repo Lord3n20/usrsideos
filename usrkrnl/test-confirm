@@ -1,0 +1,165 @@
+#!/bin/bash
+# Tests for usrkrnl-confirm with fake firmware (efibootmgr), kernel images and modules. Needs no root:
+#   usrkrnl/test-confirm [SHELL...]     (default: sh; e.g. "busybox sh")
+set -u
+HERE=$(dirname "$(readlink -f "$0")")
+SH=("${@:-sh}"); [[ $# -gt 0 ]] || SH=(sh)
+T=$(mktemp -d) || exit 1
+trap 'rm -rf "${T:?}"' EXIT
+mkdir "$T/bin"
+export T PATH=$T/bin:$PATH
+fail=0 n=0
+
+cat >"$T/bin/efibootmgr" <<'EOT'
+#!/bin/bash
+# state: $T/entries (NUM<tab>LABEL<tab>PATH), $T/order, $T/next
+[[ ! -e $T/efi-broken ]] || exit 1
+create= label= path=
+while (($#)); do case $1 in
+	-o) echo "$2" >"$T/order"; shift ;;
+	-n) echo "$2" >"$T/next"; shift ;;
+	-c) create=1 ;;
+	-L) label=$2; shift ;;
+	-l) path=$2; shift ;;
+	-d | -p) shift ;;
+	-v) v=1 ;;
+esac; shift; done
+if [[ $create ]]; then
+	printf '00AA\t%s\t%s\n' "$label" "$path" >>"$T/entries"
+	echo "00AA,$(cat "$T/order")" >"$T/order"   # the real one also puts it first
+	exit
+fi
+echo "BootOrder: $(cat "$T/order")"
+while IFS=$'\t' read -r num l p; do echo "Boot$num* $l${v:+	HD(1,GPT)/$p}"; done <"$T/entries"
+EOT
+cat >"$T/bin/uname" <<'EOT'
+#!/bin/sh
+case $1 in -r) cat "$T/rel" ;; -v) cat "$T/ver" ;; esac
+EOT
+cat >"$T/bin/findmnt" <<'EOT'
+#!/bin/sh
+[ "$3" = /boot ] || exit 1
+case $2 in FSTYPE) echo vfat ;; SOURCE) echo /dev/sda1 ;; esac
+EOT
+printf '#!/bin/sh\necho sda\n' >"$T/bin/lsblk"
+cat >"$T/bin/modinfo" <<'EOT'
+#!/bin/sh
+# modinfo -k KREL [-F vermagic] MODULE
+k=$2; for m; do :; done
+[ -e "$T/r/lib/modules/$k/$m.ko" ] && echo "$k SMP preempt"
+EOT
+cat >"$T/bin/modprobe" <<'EOT'
+#!/bin/sh
+for m; do :; done
+[ ! -e "$T/bad-$m" ] || { cat "$T/bad-$m" >&2; exit 1; }
+EOT
+chmod +x "$T"/bin/*
+
+image() {   # FILE RELEASE BUILD: header like a bzImage (version string at offset + 0x200)
+	{ head -c 526 /dev/zero; printf '\0\1'; head -c 240 /dev/zero
+	  printf '%s (enzo@pc) #%s SMP PREEMPT Fri Dec 25\0' "$2" "$3"; echo "$2-$3"; } >"$1"
+}
+boot() { echo "$1" >"$T/rel"; echo "#$2 SMP PREEMPT Fri Dec 25" >"$T/ver"; }
+modules() {   # KREL: DKMS packages built and installed for it
+	local p
+	for p in nvidia/9.1/nvidia tuxedo-drivers/4.2/tuxedo_keyboard; do
+		mkdir -p "$V/lib/dkms/${p%/*}" "$V/lib/dkms/${p%%/*}/kernel-$1-x86_64/module" "$T/r/lib/modules/$1"
+		ln -sfn /usr/src/x "$V/lib/dkms/${p%/*}/source"
+		: >"$V/lib/dkms/${p%%/*}/kernel-$1-x86_64/module/${p##*/}.ko.zst"
+		: >"$T/r/lib/modules/$1/${p##*/}.ko"
+	done
+}
+# state of a machine: 7.3.5 running and default, distribution kernel behind it
+fresh() {
+	rm -rf "${T:?}/r" "${T:?}"/bad-* "${T:?}/next" "${T:?}/efi-broken"
+	V=$T/r/var E=$T/r/boot/EFI
+	mkdir -p "$V/log" "$V/lib/usrkrnl" "$E/usrkrnl" "$E/BOOT" "$T/r/proc/sys/kernel" "$T/r/sys/class/block/sda1"
+	echo 1 >"$T/r/sys/class/block/sda1/partition"
+	echo 0 >"$T/r/proc/sys/kernel/tainted"; echo "500.1 900.1" >"$T/r/proc/uptime"
+	printf '0000\tusrkrnl\t\\EFI\\usrkrnl\\vmlinuz-usr.efi\n0001\tArch\t\\vmlinuz-linux\n0002\tBIOS\t\\x.efi\n' >"$T/entries"
+	echo 0000,0001,0002 >"$T/order"
+	image "$E/usrkrnl/vmlinuz-usr.efi" 7.3.5-usr 1
+	cp "$E/usrkrnl/vmlinuz-usr.efi" "$E/BOOT/BOOTX64.EFI"
+	sha256sum <"$E/BOOT/BOOTX64.EFI" | cut -d' ' -f1 >"$E/usrkrnl/bootx64.sha256"
+	boot 7.3.5-usr 1; modules 7.3.5-usr
+}
+confirm() { USRKRNL_ROOT=$T/r "${SH[@]}" "$HERE/usrkrnl-confirm" "$@" >"$T/out" 2>&1; }
+# what usrkrnl/setup does: keep, overwrite, try
+update() { confirm --prepare || return; image "$E/usrkrnl/vmlinuz-usr.efi" "$1" "$2"; modules "$1"; confirm --bootnext; }
+is() {   # NAME WANT GOT
+	n=$((n + 1))
+	if [[ $2 == "$3" ]]; then echo "ok $n - $1"; else echo "not ok $n - $1: want '$2', got '$3'"; sed 's/^/# /' "$T/out"; fail=1; fi
+}
+state() { echo "$(cat "$T/order") $([[ -e $V/lib/usrkrnl/confirm-pending ]] && echo pending || echo "done")"; }
+holds() { tail -n1 "$E/$1" | tr -d '\0' | sed 's/.*25//'; }
+
+fresh; confirm
+is "no mark: nothing happens" "0000,0001,0002 done" "$(state)"
+
+fresh; update 7.3.11-usr 1
+is "update: old kernel stays first, new one last" "00AA,0001,0002,0000 pending" "$(state)"
+is "update: BootNext is the new kernel" 0000 "$(cat "$T/next")"
+is "update: fallback holds the old kernel" 7.3.5-usr-1 "$(holds usrkrnl/vmlinuz-usr-fallback.efi)"
+is "update: BOOTX64.EFI still the old kernel" 7.3.5-usr-1 "$(holds BOOT/BOOTX64.EFI)"
+
+boot 7.3.11-usr 1; cp -R "$T/r" "$T/keep"; confirm --dry-run
+is "dry run changes nothing" "00AA,0001,0002,0000 pending" "$(state)"
+is "dry run writes nothing" "" "$(diff -r --no-dereference "$T/r" "$T/keep" 2>&1)"; rm -rf "${T:?}/keep"
+confirm
+is "success: new first, old right behind" "0000,00AA,0001,0002 done" "$(state)"
+is "success: BOOTX64.EFI follows" 7.3.11-usr-1 "$(holds BOOT/BOOTX64.EFI)"
+is "success: its checksum too" "$(sha256sum <"$E/BOOT/BOOTX64.EFI" | cut -d' ' -f1)" "$(cat "$E/usrkrnl/bootx64.sha256")"
+boot 7.3.5-usr 1; confirm
+is "fallback started by hand after success: order stays" "0000,00AA,0001,0002 done" "$(state)"
+
+boot 7.3.11-usr 1; update 7.4.1-usr 1
+is "second update: 7.3.11 is the fallback now" "00AA,0001,0002,0000 7.3.11-usr-1" "$(cat "$T/order") $(holds usrkrnl/vmlinuz-usr-fallback.efi)"
+is "second update: still one fallback entry" 1 "$(grep -c fallback "$T/entries")"
+boot 7.4.1-usr 1; confirm
+is "second update: success" "0000,00AA,0001,0002 done" "$(state)"
+
+fresh; update 7.3.11-usr 1; confirm
+is "new kernel failed, old one runs: order and mark stay" "00AA,0001,0002,0000 pending" "$(state)"
+update 7.3.12-usr 1
+is "update after a failure: the broken image does not become the fallback" "00AA,0001,0002,0000 7.3.5-usr-1" "$(cat "$T/order") $(holds usrkrnl/vmlinuz-usr-fallback.efi)"
+boot 6.18.1-arch1-1 1; confirm
+is "distribution kernel started: order stays" "00AA,0001,0002,0000 pending" "$(state)"
+
+fresh; update 7.3.5-usr 2; confirm
+is "same version rebuilt, old build runs: not confirmed" "00AA,0001,0002,0000 pending" "$(state)"
+boot 7.3.5-usr 2; confirm
+is "same version rebuilt, new build runs: confirmed" "0000,00AA,0001,0002 done" "$(state)"
+
+want="00AA,0001,0002,0000 pending"
+fresh; update 7.3.11-usr 1; boot 7.3.11-usr 1; rm -r "${V:?}/lib/dkms/nvidia/kernel-7.3.11-usr-x86_64"; confirm
+is "NVIDIA not built for the new kernel" "$want" "$(state)"
+fresh; update 7.3.11-usr 1; boot 7.3.11-usr 1; rm "${T:?}/r/lib/modules/7.3.11-usr/nvidia.ko"; confirm
+is "NVIDIA built but not installed" "$want" "$(state)"
+fresh; update 7.3.11-usr 1; boot 7.3.11-usr 1; echo "Exec format error" >"$T/bad-nvidia"; confirm
+is "NVIDIA not loadable" "$want" "$(state)"
+rm "${T:?}/bad-nvidia"; confirm
+is "repaired later: confirmed at the next start" "0000,00AA,0001,0002 done" "$(state)"
+fresh; update 7.3.11-usr 1; boot 7.3.11-usr 1; echo 128 >"$T/r/proc/sys/kernel/tainted"; confirm
+is "kernel oops since boot" "$want" "$(state)"
+
+fresh; echo other >"$E/BOOT/BOOTX64.EFI"; update 7.3.11-usr 1; boot 7.3.11-usr 1; confirm
+is "BOOTX64.EFI of another system is left alone" other "$(cat "$E/BOOT/BOOTX64.EFI")"
+
+# first installation: usrkrnl unknown so far, distribution kernel is the default
+fresh; rm -r "${E:?}/usrkrnl"; sed -i 1d "$T/entries"; echo 0001,0002 >"$T/order"; confirm --prepare
+is "first installation: --prepare has nothing to do" "0 0001,0002 done" "$? $(state)"
+mkdir "$E/usrkrnl"; image "$E/usrkrnl/vmlinuz-usr.efi" 7.3.11-usr 1; modules 7.3.11-usr
+printf '0000\tusrkrnl\t\\EFI\\usrkrnl\\vmlinuz-usr.efi\n' >>"$T/entries"; confirm --bootnext
+boot 7.3.11-usr 1; confirm
+is "first installation: confirmed, distribution kernel behind it" "0000,0001,0002 done" "$(state)"
+
+# fallback entry made by hand, 7.3.11 pending
+fresh; printf '0007\tRueckfall 7.3.5\t\\EFI\\usrkrnl\\vmlinuz-usr-7.3.5.efi\n' >>"$T/entries"
+echo 0007,0000,0001,0002 >"$T/order"; : >"$V/lib/usrkrnl/confirm-pending"
+image "$E/usrkrnl/vmlinuz-usr.efi" 7.3.11-usr 1; modules 7.3.11-usr; confirm
+is "hand-made fallback, old kernel runs: order stays" "0007,0000,0001,0002 pending" "$(state)"
+boot 7.3.11-usr 1; confirm
+is "hand-made fallback stays right behind the new kernel" "0000,0007,0001,0002 done" "$(state)"
+
+echo "1..$n"
+exit $fail

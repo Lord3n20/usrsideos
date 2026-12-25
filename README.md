@@ -168,10 +168,12 @@ usrkrnl has no initramfs, so it builds the root filesystem into the kernel (`CON
   update (or `apk fix linux-lts`).
 - The first reboot uses usrkrnl **once**. If it boots, `usrkrnl-confirm` makes it the default
   (BootOrder: usrkrnl, then the distribution kernel). If it does not, the next boot uses the
-  distribution kernel again. A later rebuild with `usrkrnl/setup --bootnext` does the same: usrkrnl
-  moves behind the fallback entry until it has booted once, then `usrkrnl-confirm` (runs at every
-  boot, acts only on `/var/lib/usrkrnl/confirm-pending`) puts it first again. The fallback entry
-  always has `rootwait`, so a fallback kernel without initramfs finds the root disk.
+  distribution kernel again. Every later `usrkrnl/setup` does the same: the working usrkrnl is kept
+  as `vmlinuz-usr-fallback.efi` and comes first until the new one has run for 30 seconds with all its
+  DKMS modules (NVIDIA, TUXEDO) loadable. Then `usrkrnl-confirm` (runs at every boot, acts only on
+  `/var/lib/usrkrnl/confirm-pending`, log `/var/log/usrkrnl-confirm.log`) puts the new one first and
+  the old one right behind it. A fallback started by hand never becomes the default. The distribution
+  kernel's entry always has `rootwait`, so a fallback kernel without initramfs finds the root disk.
 - With usrkrnl the distribution kernel is a **frozen emergency backup from the installation**: it is
   not updated any more and no initramfs is generated again, not even by firmware or other package
   updates (`linux-firmware` keeps being updated). Held: Arch `IgnorePkg = linux linux-headers` in
@@ -188,7 +190,8 @@ usrkrnl has no initramfs, so it builds the root filesystem into the kernel (`CON
   `efibootmgr -c -d /dev/DISK -p 1 -L "UsrsideOS" -l '\vmlinuz-NAME' -u "root=PARTUUID=… rw initrd=\initramfs-NAME.img"`
   (the old command line: `cat /proc/cmdline` on the running system).
 - New hardware later? Plug the device in, use it, then run `~/usrsideos/usrkrnl/setup`.
-- Kernel update: `git -C ~/usrsideos pull && ~/usrsideos/usrkrnl/setup`.
+- Kernel update: with rcyay part of `rcyay -Syu` (`rcyay --kernel update`), otherwise
+  `git -C ~/usrsideos pull && ~/usrsideos/usrkrnl/setup`.
 - Boot time: `usrside-analyze` (like `systemd-analyze`: `time`, `blame`, `chain`). Firmware time from
   the ACPI FPDT, kernel time and GPUs from the kernel log (as root, or via `sudo -n`), services under
   BusyBox init, runit, s6 and OpenRC from `/proc`; on pure UsrsideOS `rc.start` also writes per-step

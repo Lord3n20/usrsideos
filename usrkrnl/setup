@@ -27,7 +27,7 @@ SRC=${USRKRNL_SRC:-$HOME/.local/src/usrkrnl}
 TREE=""
 FRAG=$SELF/usrkrnl.config
 STEP=all
-BOOTNEXT=0
+BOOTNEXT=auto
 REMIN=0
 BASE=""
 LABEL="usrkrnl"
@@ -43,6 +43,8 @@ Usage: usrkrnl/setup [options]   (kernel $KVER)
   --config-only      only write .config, do not build
   --no-install       configure and build, but do not install
   --bootnext         after installing, boot usrkrnl once on the next reboot
+                     (default when an older usrkrnl is replaced)
+  --no-bootnext      do not
   --base FILE        start from this kernel config instead of the running one
   --modules FILE     also keep these modules (lsmod output or one name per line);
                      can be given several times. ~/.config/modprobed.db is used
@@ -71,6 +73,7 @@ while (($#)); do
 		--config-only) STEP=config ;;
 		--no-install) STEP=build ;;
 		--bootnext) BOOTNEXT=1 ;;
+		--no-bootnext) BOOTNEXT=0 ;;
 		--reminimize) REMIN=1 ;;
 		--base) BASE=${2:?}; shift ;;
 		--modules) MODLISTS+=("$(readlink -f "${2:?}")"); shift ;;
@@ -457,12 +460,22 @@ msg "Build finished: arch/x86/boot/bzImage"
 [[ $STEP == build ]] && exit 0
 
 # ---------------------------------------------------------------- 10. install
+command -v efibootmgr >/dev/null || die "efibootmgr missing, cannot create a boot entry"
+# number of the usrkrnl entry, empty if there is none. One awk without grep: with pipefail a
+# grep that finds nothing (first installation) would end the script silently through set -e
+usrkrnl_entry() {
+	efibootmgr -v | awk 'index(tolower($0), "efi\\usrkrnl\\vmlinuz-usr.efi") && $1 ~ /^Boot[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]/ && !n++ { print substr($1, 5, 4) }'
+}
 msg "Installing modules to /lib/modules/$KREL"
 $SUDO make "${MKARGS[@]}" -s modules_install INSTALL_MOD_STRIP=1
 $SUDO ln -sfn "$TREE" "/lib/modules/$KREL/build"
 if command -v dkms >/dev/null; then
 	msg "Building DKMS modules"
-	$SUDO dkms autoinstall -k "$KREL" || warn "DKMS failed, check 'dkms status'"
+	# an update must not replace a working kernel by one without its GPU driver
+	if ! $SUDO dkms autoinstall -k "$KREL"; then
+		[[ -z $(usrkrnl_entry) ]] || die "DKMS failed for $KREL (see 'dkms status'), the installed kernel stays as it is"
+		warn "DKMS failed, check 'dkms status'"
+	fi
 fi
 if [[ $DISTRO == gentoo ]] && command -v emerge >/dev/null; then
 	msg "Rebuilding out-of-tree modules (emerge @module-rebuild)"
@@ -478,6 +491,20 @@ if [[ -z $ESP ]]; then
 fi
 [[ -n $ESP ]] || die "EFI system partition not found (mounted at /efi, /boot or /boot/efi?)"
 IMG='\EFI\usrkrnl\vmlinuz-usr.efi'
+# usrkrnl-confirm keeps the working image as fallback now and makes the new one the default after its
+# first good start. It is installed (and updated) here, together with its call at boot.
+$SUDO install -Dm755 "$SELF/usrkrnl-confirm" /usr/local/bin/usrkrnl-confirm
+if [[ -d /etc/usrside/start.d ]]; then   # UsrsideOS with BusyBox init, runit or s6
+	$SUDO tee /etc/usrside/start.d/90-usrkrnl-confirm.sh >/dev/null <<'EOT'
+# usrkrnl/setup: make a new usrkrnl the default after its first good start (waits, so in the background)
+setsid /usr/local/bin/usrkrnl-confirm >/dev/null 2>&1 </dev/null &
+EOT
+elif [[ -d /run/systemd/system ]]; then
+	$SUDO install -Dm644 "$SELF/../files/usrkrnl-confirm.service" /etc/systemd/system/usrkrnl-confirm.service
+	$SUDO systemctl enable -q usrkrnl-confirm.service || warn "usrkrnl-confirm.service could not be enabled"
+fi
+old=$(usrkrnl_entry)
+$SUDO /usr/local/bin/usrkrnl-confirm --prepare || die "the working kernel could not be kept as fallback, nothing replaced"
 $SUDO install -Dm644 "$TREE/arch/x86/boot/bzImage" "$ESP/EFI/usrkrnl/vmlinuz-usr.efi.new"
 $SUDO mv "$ESP/EFI/usrkrnl/vmlinuz-usr.efi.new" "$ESP/EFI/usrkrnl/vmlinuz-usr.efi"
 sync
@@ -492,7 +519,9 @@ own=0
 if ! $SUDO test -e "$fb"; then own=1
 elif $SUDO test -f "$mark" && [[ $($SUDO sha256sum "$fb" | awk '{ print $1 }') == "$($SUDO cat "$mark")" ]]; then own=1
 fi
-if ((own)); then
+if ((own)) && [[ -n $old ]] && $SUDO test -e "$fb"; then
+	msg "$fb keeps the old kernel until the new one has started (usrkrnl-confirm)"
+elif ((own)); then
 	$SUDO install -Dm644 "$TREE/arch/x86/boot/bzImage" "$fb.new"
 	$SUDO mv "$fb.new" "$fb"
 	$SUDO sha256sum "$fb" | awk '{ print $1 }' | $SUDO tee "$mark" >/dev/null
@@ -502,12 +531,6 @@ else
 	warn "$fb belongs to another system or bootloader, left alone (no fallback copy of usrkrnl)"
 fi
 
-command -v efibootmgr >/dev/null || die "efibootmgr missing, cannot create a boot entry"
-# number of the usrkrnl entry, empty if there is none. One awk without grep: with pipefail a
-# grep that finds nothing (first installation) would end the script silently through set -e
-usrkrnl_entry() {
-	efibootmgr -v | awk 'index(tolower($0), "efi\\usrkrnl\\vmlinuz-usr.efi") && $1 ~ /^Boot[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]/ && !n++ { print substr($1, 5, 4) }'
-}
 entry=$(usrkrnl_entry)
 if [[ -z $entry ]]; then
 	espdev=$(findmnt -no SOURCE "$ESP")
@@ -521,18 +544,13 @@ if [[ -z $entry ]]; then
 	[[ -n $order ]] && $SUDO efibootmgr -q -o "$order"
 	msg "UEFI entry Boot$entry \"$LABEL\" created (not in BootOrder)"
 fi
+$SUDO mkdir -p /var/lib/usrkrnl
+echo "$KVER" | $SUDO tee /var/lib/usrkrnl/version >/dev/null   # read by rcyay --kernel
+[[ $BOOTNEXT != auto ]] || BOOTNEXT=$([[ -n $old ]] && echo 1 || echo 0)
 if ((BOOTNEXT)); then
-	# a rebuilt usrkrnl that is already the default would be retried forever if it is broken: move it
-	# behind the other entries and let usrkrnl-confirm (installed by the installer, runs at every boot)
-	# put it first again after it has started once. Without usrkrnl-confirm the order stays as it is.
-	order=$(efibootmgr | awk '/^BootOrder/ { print $2 }')
-	rest=$(tr ',' '\n' <<<"$order" | grep -vix "$entry" | paste -sd, - || true)
-	if [[ -x /usr/local/bin/usrkrnl-confirm && ${order%%,*} == "$entry" && -n $rest ]]; then
-		$SUDO install -Dm644 /dev/null /var/lib/usrkrnl/confirm-pending
-		$SUDO efibootmgr -q -o "$rest,$entry"
-		msg "usrkrnl moved to the end of BootOrder until it has booted once (usrkrnl-confirm)"
-	fi
-	$SUDO efibootmgr -q -n "$entry"
-	msg "Next reboot starts usrkrnl once. If it fails, the reboot after that uses your old kernel."
+	$SUDO /usr/local/bin/usrkrnl-confirm --bootnext
+	msg "Done. The next reboot starts $KREL once. If that works it becomes the default (usrkrnl-confirm),"
+	msg "if not, the reboot after that uses your old kernel again."
+else
+	msg "Done. Try it once: $SUDO usrkrnl-confirm --bootnext"
 fi
-msg "Done. To make usrkrnl the default: $SUDO efibootmgr -o $entry,<old order>"
