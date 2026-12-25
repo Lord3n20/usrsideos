@@ -1,0 +1,123 @@
+#!/bin/sh
+# Keeps the UEFI boot order right across usrkrnl updates (runs as root).
+#   usrkrnl-confirm             at every boot: if the running kernel is the new usrkrnl and healthy, make
+#                               it the default; the previous one stays right behind it
+#   usrkrnl-confirm --prepare   before usrkrnl/setup overwrites the image: keep the working image as
+#                               vmlinuz-usr-fallback.efi, put that first, leave the mark
+#   usrkrnl-confirm --bootnext  afterwards: try the new image once at the next reboot
+#   --dry-run                   (first argument) only print what would change
+# Without the mark (/var/lib/usrkrnl/confirm-pending), with another kernel running (fallback started by
+# hand, new one broken) or with missing/unloadable DKMS modules nothing changes and the mark stays.
+set -eu
+R=${USRKRNL_ROOT:-}   # prefix for tests
+mark=$R/var/lib/usrkrnl/confirm-pending
+uptime_min=${USRKRNL_UPTIME:-30}   # seconds the system must have survived
+dry=
+[ "${1:-}" != --dry-run ] || { dry=1; shift; }
+
+say() { echo "usrkrnl-confirm: $*"; [ -n "$dry" ] || echo "$(date '+%F %T') $*" >>"$R/var/log/usrkrnl-confirm.log" || :; }
+run() { if [ -n "$dry" ]; then echo "would run: $*"; else "$@"; fi; }
+entry() { efibootmgr -v | awk -v f="efi\\\\usrkrnl\\\\$1" 'index(tolower($0), f) && /^Boot[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]/ && !n++ { print substr($1, 5, 4) }'; }
+order() { efibootmgr | awk '/^BootOrder/ { print $2 }'; }
+# BootOrder without the given entries
+rest() { order | tr ',' '\n' | awk -v a="$1" -v b="${2:-}" 'NF && tolower($0) != tolower(a) && tolower($0) != tolower(b)' | paste -sd, -; }
+# "RELEASE (builder) #N ... DATE" from the header of a bzImage
+version() {
+	o=$(od -An -tu2 -j526 -N2 "$1" | tr -d ' ')
+	tail -c +$((o + 513)) "$1" | head -c 256 | tr '\0' '\n' | head -n1
+}
+# is this image the running kernel? Release and build stamp: a rebuild of the same version counts as new
+running() {
+	[ -f "$1" ] || return 1
+	v=$(version "$1")
+	[ "${v%% *}" = "$(uname -r)" ] && [ "#${v#*#}" = "$(uname -v)" ]
+}
+# every DKMS package (NVIDIA, TUXEDO) must be built for this kernel and its modules must be loadable
+healthy() {
+	k=$(uname -r)
+	[ $(($(cat "$R/proc/sys/kernel/tainted") & 128)) = 0 ] || { say "$k: kernel oops since boot"; return 1; }
+	for d in "$R"/var/lib/dkms/*/; do
+		p=$(basename "$d")
+		set -- "$d"*/source
+		[ -e "$1" ] || [ -L "$1" ] || continue   # not a registered package
+		set -- "$d"kernel-"$k"-*/module/*.ko*
+		[ -e "$1" ] || { say "$k: DKMS modules of $p are missing"; return 1; }
+		for m; do
+			m=${m##*/}; m=${m%%.ko*}
+			[ "$(modinfo -k "$k" -F vermagic "$m" 2>/dev/null | cut -d' ' -f1)" = "$k" ] ||
+				{ say "$k: module $m is not installed for this kernel"; return 1; }
+			modprobe -n "$m" 2>/dev/null || { say "$k: module $m cannot be loaded"; return 1; }
+		done
+	done
+	# really load one that does no harm (NVIDIA is left to whoever manages the GPU); no such hardware is fine
+	if modinfo -k "$k" tuxedo_keyboard >/dev/null 2>&1; then
+		e=$(LC_ALL=C modprobe tuxedo_keyboard 2>&1) || case $e in
+			*"No such device"*) ;;
+			*) say "$k: tuxedo_keyboard does not load: $e"; return 1 ;;
+		esac
+	fi
+}
+
+case ${1:-} in '' | --prepare | --bootnext) ;; *) echo "usage: usrkrnl-confirm [--dry-run] [--prepare|--bootnext]" >&2; exit 2 ;; esac
+[ -n "${1:-}" ] || [ -e "$mark" ] || exit 0
+
+new=$(entry vmlinuz-usr.efi)
+if [ "${1:-}" = --prepare ] && [ -z "$new" ]; then exit 0; fi   # first installation, nothing to keep
+esp=
+for d in /efi /boot /boot/efi; do
+	[ "$(findmnt -no FSTYPE "$d" 2>/dev/null)" = vfat ] && [ -d "$R$d/EFI/usrkrnl" ] && { esp=$d; break; }
+done
+[ -n "$esp" ] || { say "no EFI system partition with usrkrnl"; exit 1; }
+dir=$R$esp/EFI/usrkrnl img=$dir/vmlinuz-usr.efi
+
+case ${1:-} in
+--prepare)
+	[ -f "$img" ] || exit 0
+	first=$(order); first=${first%%,*}
+	fb=
+	# keep the image only if it is known to work: it is running, or it is the confirmed default
+	if running "$img" || { [ ! -e "$mark" ] && [ "$first" = "$new" ]; }; then
+		run cp "$img" "$dir/vmlinuz-usr-fallback.efi.new"
+		run mv "$dir/vmlinuz-usr-fallback.efi.new" "$dir/vmlinuz-usr-fallback.efi"
+		run sync
+		fb=$(entry vmlinuz-usr-fallback.efi)
+		if [ -z "$fb" ]; then
+			dev=$(findmnt -no SOURCE "$esp")
+			run efibootmgr -q -c -d "/dev/$(lsblk -no PKNAME "$dev")" -p "$(cat "$R/sys/class/block/${dev##*/}/partition")" \
+				-L "usrkrnl fallback" -l '\EFI\usrkrnl\vmlinuz-usr-fallback.efi'
+			fb=$(entry vmlinuz-usr-fallback.efi)
+			[ -n "$fb" ] || [ -n "$dry" ] || { say "fallback entry was not created"; exit 1; }
+		fi
+		say "fallback: $(version "$img") (Boot$fb)"
+	else
+		say "the installed image never booted, the existing fallback stays"
+	fi
+	run mkdir -p "${mark%/*}"
+	run touch "$mark"
+	run efibootmgr -q -o "$(printf '%s\n' "$fb" "$(rest "$new" "$fb")" "$new" | awk NF | paste -sd, -)"
+	;;
+--bootnext)
+	[ -n "$new" ] || { say "no usrkrnl entry"; exit 1; }
+	run mkdir -p "${mark%/*}"
+	run touch "$mark"
+	run efibootmgr -q -n "$new"
+	;;
+*)
+	[ -n "$new" ] || { say "no usrkrnl entry"; exit 0; }
+	running "$img" || { say "$(uname -r) is running, not the new kernel: boot order unchanged"; exit 0; }
+	while up=$(cut -d. -f1 "$R/proc/uptime"); [ "$up" -lt "$uptime_min" ]; do sleep $((uptime_min - up)); done
+	healthy || { say "boot order unchanged"; exit 1; }
+	r=$(rest "$new")
+	run efibootmgr -q -o "$new${r:+,$r}"
+	# the copy for a lost NVRAM follows only now, and only if usrkrnl/setup wrote it
+	fbx=$R$esp/EFI/BOOT/BOOTX64.EFI sum=$dir/bootx64.sha256
+	if [ -f "$fbx" ] && [ -f "$sum" ] && [ "$(sha256sum <"$fbx" | cut -d' ' -f1)" = "$(cat "$sum")" ] && ! cmp -s "$img" "$fbx"; then
+		run cp "$img" "$fbx.new"
+		run mv "$fbx.new" "$fbx"
+		[ -n "$dry" ] || sha256sum <"$fbx" | cut -d' ' -f1 >"$sum"
+	fi
+	run sync
+	run rm -f "$mark"
+	say "$(uname -r) is now the default (Boot$new${r:+, then $r})"
+	;;
+esac

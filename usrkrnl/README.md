@@ -48,12 +48,12 @@ there or the file is an earlier copy of its own (checksum in
 `ESP/EFI/usrkrnl/bootx64.sha256`).
 
 A UEFI boot entry is created but **not** added to the boot order.
-`--bootnext` boots it once; if that fails, the next reboot uses your old kernel.
-When it works, make it the default (UsrsideOS does this with `usrkrnl-confirm`):
-
-```sh
-sudo efibootmgr -o XXXX,<old order>   # XXXX = the usrkrnl entry
-```
+`--bootnext` (the default when an older usrkrnl is replaced) boots it once; if that
+fails, the next reboot uses your old kernel. When it works, `usrkrnl-confirm` makes it
+the default. `setup` installs that script and, on UsrsideOS and systemd, its call at
+boot; elsewhere run `sudo usrkrnl-confirm` after the reboot (`--dry-run` shows what it
+would do). The previous image stays as `vmlinuz-usr-fallback.efi`, second in the boot
+order; its modules in `/lib/modules` are not removed.
 
 Other options: `--config-only`, `--no-install`, `--base FILE`, `--modules FILE`,
 `--extra FRAGMENT`, `--label NAME`, `--cmdline "ARGS"`, `--reminimize`, `--tree DIR`

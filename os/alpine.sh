@@ -214,7 +214,8 @@ os_hopd_service() {
 os_confirm_service() {
 	install -Dm755 /dev/stdin "$MNT/etc/local.d/usrkrnl-confirm.start" <<'EOF'
 #!/bin/sh
-exec /usr/local/bin/usrkrnl-confirm
+# waits until the system has run for a while, must not hold up the boot
+setsid /usr/local/bin/usrkrnl-confirm >/dev/null 2>&1 </dev/null &
 EOF
 	os_enable local   # not enabled by default on Alpine
 }
