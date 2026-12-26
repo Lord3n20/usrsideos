@@ -17,7 +17,8 @@ TOP=""
 
 die() { echo "usrside-snapshot: $*" >&2; exit 1; }
 supported() {
-	[[ $(findmnt -no FSTYPE /) == btrfs && $(findmnt -no FSROOT /) == /@ ]]
+	# after a rollback, until the reboot, / is still the replaced root @alt-…
+	[[ $(findmnt -no FSTYPE /) == btrfs && $(findmnt -no FSROOT /) =~ ^/@(alt-[^/]*)?$ ]]
 }
 mount_top() {
 	local dev
@@ -51,6 +52,7 @@ list() {
 delete() {
 	local p
 	p=$(path_of "$1")
+	[[ $(findmnt -no FSROOT /) != "/$1" ]] || die "$1 is the running system, reboot first"
 	# a replaced root may contain nested subvolumes (/var/lib/machines …)
 	btrfs -q subvolume delete "$p" 2>/dev/null || btrfs -q subvolume delete --recursive "$p"
 }
@@ -88,6 +90,8 @@ rollback() {   # NAME [-y]
 		v=$(basename "$m")
 		[[ -e $TOP/@/usr/lib/modules/$v ]] || { mkdir -p "$TOP/@/usr/lib/modules" && cp -a "$m" "$TOP/@/usr/lib/modules/$v"; }
 	done
+	# snapshots from the pacman hook were taken with the database locked
+	rm -f "$TOP/@/var/lib/pacman/db.lck"
 	sync
 	echo "Done. Reboot now; changes made until then are lost (they stay in $old)."
 }
