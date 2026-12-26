@@ -445,13 +445,19 @@ static int dienst(int argc, char **argv)
 		if (wd > 0 && wd < warte) warte = wd;
 		struct pollfd f[2 + LEN(patches)] = { { ue, POLLIN, 0 }, { kmsg, POLLIN, 0 } };
 		int nf = 2, pf[LEN(patches)];
+		static int tot[LEN(patches)]; /* fd + 1 eines weggefallenen Geräts: nicht mehr abfragen */
 		for (int i = 0; i < np; i++) {
 			pf[i] = patches[i]->fd ? patches[i]->fd() : -1;
+			if (pf[i] >= 0 && pf[i] + 1 == tot[i]) pf[i] = -1;
 			if (pf[i] >= 0) { f[nf].fd = pf[i]; f[nf].events = POLLIN; f[nf++].revents = 0; }
 		}
 		if (poll(f, nf, warte > 0 ? (int)(warte * 1000) + 1 : 0) < 0 && errno != EINTR) break;
 		if (schluss) break;
-		for (int i = 0, k = 2; i < np; i++) if (pf[i] >= 0) { if (f[k].revents & POLLIN) patches[i]->lesbar(); k++; }
+		for (int i = 0, k = 2; i < np; i++) if (pf[i] >= 0) { if (f[k].revents) {
+			patches[i]->lesbar();
+			/* Fehler und der Patch hält die Datei weiter offen → sonst Dauerschleife */
+			if ((f[k].revents & (POLLERR | POLLHUP | POLLNVAL)) && patches[i]->fd() == pf[i]) { tot[i] = pf[i] + 1; meld("%s: Datei weggefallen", patches[i]->name); }
+		} k++; }
 
 		if (f[0].revents & POLLIN) uevent_lesen(ue, &netz);
 		if (kmsg >= 0 && (f[1].revents & POLLIN)) {

@@ -83,6 +83,28 @@ static void strom_rapl(int z, int pruefen)
 	}
 }
 
+static void strom_bt(int aus)
+{
+	static const char marke[] = "/run/hopd/bt-geblockt";
+	char p[300], b[32];
+	int verbunden = 0;
+	if (!aus) { /* nur den selbst gesetzten Block aufheben, nie den von Hand gesetzten */
+		if (!da(marke)) return;
+	} else {
+		JEDES(c, "/sys/class/bluetooth/hci*:*") { (void)c; verbunden = 1; }
+		if (verbunden) return;
+		if (!trocken) mkdir("/run/hopd", 0755);
+	}
+	JEDES(r, "/sys/class/rfkill/rfkill*") {
+		snprintf(p, sizeof p, "%s/type", r);
+		if (lies(p, b, sizeof b) <= 0 || strcmp(b, "bluetooth")) continue;
+		snprintf(p, sizeof p, "%s/soft", r);
+		if (lies_zahl(p, -1) == aus) continue;
+		if (schreib(p, aus ? "1" : "0") == 0 && aus && !trocken) datei_ersetzen(marke, "1\n", 0644);
+	}
+	if (!aus && !trocken) unlink(marke);
+}
+
 static void strom_anwenden(int z)
 {
 	char p[300], b[256];
@@ -113,14 +135,7 @@ static void strom_anwenden(int z)
 	strom_rpm(); strom_usb();
 	schreib("/sys/module/snd_hda_intel/parameters/power_save", "1");
 	schreibf("/proc/sys/vm/dirty_writeback_centisecs", "%d", strom_writeback[z]);
-	if (strom_bt_aus[z]) {
-		int verbunden = 0;
-		JEDES(c, "/sys/class/bluetooth/hci*:*") { (void)c; verbunden = 1; }
-		if (!verbunden) JEDES(r, "/sys/class/rfkill/rfkill*") {
-			snprintf(p, sizeof p, "%s/type", r);
-			if (lies(p, b, sizeof b) > 0 && !strcmp(b, "bluetooth")) { snprintf(p, sizeof p, "%s/soft", r); schreib(p, "1"); }
-		}
-	}
+	strom_bt(strom_bt_aus[z]);
 	/* 6. Helligkeit direkt in sysfs (kein light/sudo) */
 	/* Auf Akku nur einmal beim Start/Abstecken und nur absenken, nicht bei Akku → Akku mit eGPU */
 	int akku = z != NETZ, wechsel = strom_zustand < 0 || strom_zustand == NETZ;
@@ -143,6 +158,10 @@ static void strom_netz(int ac) { strom_anwenden(ac ? NETZ : egpu_da() ? AKKU_EGP
 static void strom_uevent(const char *a, const char *s, const char *pfad)
 {
 	(void)pfad;
+	if (!strcmp(a, "remove") && !strcmp(s, "pci")) { /* eGPU im Akkubetrieb abgezogen → wieder sparen */
+		if (strom_zustand == AKKU_EGPU && !egpu_da()) strom_anwenden(AKKU);
+		return;
+	}
 	if (strcmp(a, "add")) return;
 	if (!strcmp(s, "usb")) strom_usb();          /* neues Gerät: gleich richtig einstellen */
 	else if (!strcmp(s, "pci")) {               /* eGPU dazu → Akku-Profil lockern */

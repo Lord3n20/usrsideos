@@ -232,7 +232,7 @@ Installed to `/usr/local/src/hopd`. Its commands and config names are German.
 | Part | Purpose |
 |---|---|
 | strom | profiles for AC / battery / battery with eGPU: RAPL power, EPP, turbo, ASPM, brightness, USB and PCI power saving |
-| akkulog | log battery drain, summary with `akku-log report` |
+| akkulog | log battery drain, summary with `akku-log report`; `akku-status`, `akku-laden` (TUXEDO charging profile) |
 | luefter | fan curves, TUXEDO InfinityBook Pro Gen9 only |
 | egpu | wake a Thunderbolt eGPU (authorizes + enrolls the enclosure with bolt, runs in the background at boot without systemd), log disconnects; brings the NVIDIA driver and bolt |
 | niri | lid, refresh rate on AC/battery, waybar start, locking |
