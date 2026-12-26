@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# usrside-snapshot – btrfs snapshots of the root subvolume @ with rollback.
+#
+#   usrside-snapshot create [LABEL]    snapshot of / now
+#   usrside-snapshot list
+#   usrside-snapshot delete NAME
+#   usrside-snapshot rollback NAME     / is that snapshot again after the reboot
+#   usrside-snapshot auto              pacman hook: snapshot before a transaction, keeps the last 5
+#
+# Snapshots live in the top-level subvolume @snapshots. Only @ is covered: other subvolumes
+# (@home, @var_log, …) and /boot (vfat, kernel and initramfs) stay as they are. A rollback keeps
+# the replaced root as @alt-DATE (list shows it, delete removes it).
+set -eu
+KEEP=${USRSIDE_SNAP_KEEP:-5}
+MIN_AGE=${USRSIDE_SNAP_MIN_AGE:-600}   # auto: one update (yay: many transactions) = one snapshot
+TOP=""
+
+die() { echo "usrside-snapshot: $*" >&2; exit 1; }
+supported() {
+	[[ $(findmnt -no FSTYPE /) == btrfs && $(findmnt -no FSROOT /) == /@ ]]
+}
+mount_top() {
+	local dev
+	dev=$(findmnt -nvo SOURCE /)
+	TOP=$(mktemp -d /run/usrside-snapshot.XXXXXX)
+	trap 'umount "$TOP" 2>/dev/null; rmdir "$TOP" 2>/dev/null' EXIT
+	mount -t btrfs -o subvolid=5 "$dev" "$TOP"
+	[[ -d $TOP/@snapshots ]] || btrfs -q subvolume create "$TOP/@snapshots"
+}
+path_of() {   # NAME -> path below the top level
+	[[ $1 != */* && $1 != .* && -n $1 ]] || die "invalid name '$1'"
+	if [[ $1 == @alt-* && -d $TOP/$1 ]]; then echo "$TOP/$1"
+	elif [[ -d $TOP/@snapshots/$1 ]]; then echo "$TOP/@snapshots/$1"
+	else die "no snapshot '$1' (see: usrside-snapshot list)"; fi
+}
+create() {
+	local label name
+	label=$(printf '%s' "${1:-manual}" | tr -c 'A-Za-z0-9._-' '-')
+	name=$(date +%Y-%m-%d_%H%M%S)-$label
+	[[ ! -e $TOP/@snapshots/$name ]] || die "$name exists already"
+	btrfs -q subvolume snapshot -r / "$TOP/@snapshots/$name"
+	echo "Snapshot $name"
+}
+list() {
+	local d
+	for d in "$TOP"/@snapshots/*/ "$TOP"/@alt-*/; do
+		[[ -d $d ]] && basename "$d"
+	done
+	return 0
+}
+delete() {
+	local p
+	p=$(path_of "$1")
+	# a replaced root may contain nested subvolumes (/var/lib/machines …)
+	btrfs -q subvolume delete "$p" 2>/dev/null || btrfs -q subvolume delete --recursive "$p"
+}
+auto() {
+	local all=() d newest age
+	for d in "$TOP"/@snapshots/*-auto/; do [[ -d $d ]] && all+=("$(basename "$d")"); done   # sorted by date
+	if ((${#all[@]})); then
+		newest=${all[-1]}
+		age=$(($(date +%s) - $(date -d "${newest:0:10} ${newest:11:2}:${newest:13:2}:${newest:15:2}" +%s)))
+		((age < 0 || age >= MIN_AGE)) || return 0
+	fi
+	create auto
+	all+=(new)
+	for ((d = 0; d < ${#all[@]} - KEEP; d++)); do delete "${all[d]}"; done
+}
+rollback() {   # NAME [-y]
+	local src old answer m v
+	src=$(path_of "$1")
+	if [[ ${2:-} != -y ]]; then
+		findmnt -n /home >/dev/null || echo "Note: /home is part of @ and is rolled back too."
+		read -rp "Roll back / to $1? The current root is kept as @alt-…  [y/N] " answer
+		[[ $answer == [yY] ]] || die "aborted"
+	fi
+	old=@alt-$(date +%Y-%m-%d_%H%M%S)
+	[[ ! -e $TOP/$old ]] || die "$old exists already, try again"
+	mv "$TOP/@" "$TOP/$old"
+	if ! btrfs -q subvolume snapshot "$src" "$TOP/@"; then
+		mv "$TOP/$old" "$TOP/@"
+		die "rollback failed, nothing changed"
+	fi
+	# /boot is not part of the snapshot: keep the modules of the running kernel and of the
+	# kernels in /boot, or the next boot finds none
+	for m in "$TOP/$old"/usr/lib/modules/*/; do
+		[[ -d $m ]] || continue
+		v=$(basename "$m")
+		[[ -e $TOP/@/usr/lib/modules/$v ]] || { mkdir -p "$TOP/@/usr/lib/modules" && cp -a "$m" "$TOP/@/usr/lib/modules/$v"; }
+	done
+	sync
+	echo "Done. Reboot now; changes made until then are lost (they stay in $old)."
+}
+
+cmd=${1:-}
+case $cmd in
+	create | list | delete | rollback | auto) ;;
+	*) sed -n '2,12s/^# \{0,1\}//p' "$0"; exit 1 ;;
+esac
+[[ $EUID == 0 ]] || die "run as root (sudo usrside-snapshot $*)"
+if ! supported; then
+	[[ $cmd == auto ]] && exit 0
+	die "needs a btrfs root on the subvolume @"
+fi
+mount_top
+case $cmd in
+	create) create "${2:-}" ;;
+	list) list ;;
+	delete) delete "${2:?delete NAME}" ;;
+	rollback) rollback "${2:?rollback NAME}" "${3:-}" ;;
+	auto) auto ;;
+esac

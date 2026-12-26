@@ -1,0 +1,11 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Snapshot of / before the transaction (usrside-snapshot)...
+When = PreTransaction
+Exec = /usr/local/bin/usrside-snapshot auto

@@ -12,7 +12,9 @@
 # Menu like archinstall: set the options, then "Install".
 #
 # Unattended (tests): install --answers FILE. FILE is a bash snippet that sets DISK, USERNAME,
-# PASSWORD and optionally any other setting below (e.g. USRKRNL=0); the disk is erased without asking.
+# PASSWORD (without it: asked on the terminal) and optionally any other setting below (e.g.
+# USRKRNL=0); the disk is erased without asking. Every installation saves its settings without the
+# password to /var/log/usrsideos-answers.conf and ~/usrsideos/answers.conf.
 # PROFILE=minimal|desktop (default minimal) presets everything else; single options override it:
 # the upper-case option keys from OPTIONS below (DESKTOP=1, BROWSER=0, YAY=1 or AUR=1, …), AUTOLOGIN,
 # USRKRNL and H_*. Unset or empty = value of the profile.
@@ -728,6 +730,10 @@ base_system() {
 	install -Dm644 "$HERE/files/logo-small.txt" "$MNT/usr/share/usrsideos/logo-small.txt"
 	# boot times like systemd-analyze, for every init (under systemd it hands over to systemd-analyze)
 	install -Dm755 "$HERE/files/usrside-analyze" "$MNT/usr/local/bin/usrside-analyze"
+	# snapshots and rollback need a btrfs root on @ (the pacman hook follows in cleanup)
+	if [[ $FS == btrfs ]] && ! btrfs_flat; then
+		install -Dm755 "$HERE/files/usrside-snapshot" "$MNT/usr/local/bin/usrside-snapshot"
+	fi
 	rm -f "$MNT/etc/os-release"
 	sed "s/^ID_LIKE=.*/ID_LIKE=${OS_LIKE:-$OS}/" "$HERE/files/os-release" >"$MNT/etc/os-release"
 
@@ -915,8 +921,39 @@ kernel() {
 	fi
 }
 
+# the settings of this installation for --answers, without password and test settings
+save_answers() {
+	local f=$MNT/var/log/usrsideos-answers.conf i k v
+	{
+		echo "# UsrsideOS: the settings of this installation. Repeat it with: install --answers FILE"
+		echo "# (asks for the password). Check DISK first: it is erased without asking."
+		for v in DISK USERNAME KEYMAP LOCALE TIMEZONE HOSTNAME_ FS BTRFS_SUBVOLS BTRFS_COMPRESS KERNEL_ARGS \
+			PROFILE AUTOLOGIN USRKRNL H_STROM H_AKKULOG H_LUEFTER H_EGPU H_NIRI H_PL1_AC H_PL2_AC H_PL1_BAT \
+			H_PL2_BAT H_BRIGHT_BAT H_PANEL H_MODE_AC H_MODE_BAT H_ECORES INIT LIBC PROFIL; do
+			[[ -z ${!v+x} ]] || printf '%s=%q\n' "$v" "${!v}"
+		done
+		for ((i = 0; i < ${#OPTIONS[@]}; i += 4)); do
+			k=${OPTIONS[i]}; printf '%s=%s\n' "${k^^}" "${SEL[$k]:-0}"
+		done
+		for v in EXTRA_REPO EXTRA_AUR; do
+			local -n arr=$v
+			printf '%s=(' "$v"; ((${#arr[@]})) && printf ' %q' "${arr[@]}"; printf ' )\n'
+			unset -n arr
+		done
+	} >"$f"
+	chmod 600 "$f"
+	[[ -d $MNT/home/$USERNAME/usrsideos ]] || return 0
+	cp "$f" "$MNT/home/$USERNAME/usrsideos/answers.conf"
+	os_chroot chown "$USERNAME:$USERNAME" "/home/$USERNAME/usrsideos/answers.conf"
+}
+
 cleanup() {
 	rm -f "$MNT/etc/sudoers.d/$SUDO_TMP"
+	# only now, so the installation itself takes no snapshots
+	if [[ -x $MNT/usr/local/bin/usrside-snapshot && -d $MNT/etc/pacman.d ]]; then
+		install -Dm644 "$HERE/files/usrside-snapshot.hook" "$MNT/etc/pacman.d/hooks/05-usrside-snapshot.hook"
+	fi
+	save_answers || warn "the installation settings could not be saved"
 	os_finish
 	cp "$LOG" "$MNT/var/log/usrsideos-install.log"
 	sync
@@ -986,6 +1023,11 @@ if [[ -n $ANSWERS ]]; then
 	[[ -z $CONFLICT ]] || { log "--answers: $CONFLICT"; echo "--answers: $CONFLICT" >&2; exit 1; }
 	[[ -z $RESOLVED ]] || while IFS= read -r l; do log "--answers: $l"; done <<<"$RESOLVED"
 	log "--answers: profile $PROFILE, options: $(for k in "${!SEL[@]}"; do ((SEL[$k])) && printf '%s ' "$k"; done)"
+	if [[ -z $PASSWORD && -n $USERNAME && -t 0 ]]; then
+		read -rsp "Password for $USERNAME: " PASSWORD; echo
+		read -rsp "Repeat password: " p; echo
+		[[ $p == "$PASSWORD" ]] || { echo "--answers: passwords differ" >&2; exit 1; }
+	fi
 	[[ -n $DISK && -n $USERNAME && -n $PASSWORD ]] || { echo "--answers: DISK, USERNAME and PASSWORD are required" >&2; exit 1; }
 	p=$(disk_check "$DISK")
 	[[ -z $p ]] || { log "--answers: DISK rejected: $p"; echo "--answers: DISK rejected: $p" >&2; exit 1; }

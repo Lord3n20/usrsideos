@@ -55,6 +55,10 @@ and optionally any other variable from the top of `install` (e.g. `USRKRNL=0`). 
 presets the rest; single options override it with their key in capitals and `0`/`1` (`DESKTOP=1`,
 `BROWSER=0`, `YAY=1` or `AUR=1`, …), as do `AUTOLOGIN`, `USRKRNL` and `H_*`.
 
+Every installation saves its settings, without the password, to `~/usrsideos/answers.conf` and
+`/var/log/usrsideos-answers.conf`. `install --answers` with such a file repeats it and asks for the
+password; check `DISK` first.
+
 ## Default selection
 
 | Profile | After the reboot |
@@ -152,6 +156,21 @@ The EFI partition is always vfat. For the root partition you choose in the menu 
 Mount options are always `noatime`; btrfs also gets `discard=async` on SSDs (`lsblk` ROTA 0).
 Only the tools of the chosen filesystem are installed (btrfs-progs or xfsprogs).
 usrkrnl has no initramfs, so it builds the root filesystem into the kernel (`CONFIG_BTRFS_FS=y` or `CONFIG_XFS_FS=y`).
+
+## Snapshots and rollback
+
+With btrfs and the `@` subvolume (not `flat`), `usrside-snapshot` is installed; on Arch and UsrsideOS a
+pacman hook takes a snapshot of `/` before package changes (at most one per 10 minutes, the last 5 are kept).
+
+```sh
+sudo usrside-snapshot list
+sudo usrside-snapshot create before-experiment
+sudo usrside-snapshot rollback NAME     # then reboot
+sudo usrside-snapshot delete NAME       # also removes an old root (@alt-…) left by a rollback
+```
+
+Only `@` is rolled back: `/home` and other subvolumes and `/boot` (kernel) stay as they are; the kernel
+modules of the current system are carried over, so the kernel in `/boot` still finds them.
 
 ## Booting
 
