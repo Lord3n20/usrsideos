@@ -33,7 +33,7 @@ Set disk, user etc. in the menu, then **Install**. The disk is erased completely
 | hopd | only the selected parts are compiled in; values (watts, brightness, panel) are asked for |
 | Packages | every option on its own (see the table below), plus your own packages (Arch: prefix `aur:` = AUR) |
 | Filesystem | btrfs (subvolumes, compression) or XFS, see [Filesystem](#filesystem) |
-| Build usrkrnl | kernel with only this machine's drivers, BORE, clang ThinLTO, no initramfs (10–40 min) |
+| Build usrkrnl | kernel with only this machine's drivers, BORE, clang ThinLTO, no initramfs on a plain root partition (10–40 min) |
 
 | | Arch | Void | Gentoo | Alpine |
 |---|---|---|---|---|
@@ -155,7 +155,7 @@ The EFI partition is always vfat. For the root partition you choose in the menu 
 
 Mount options are always `noatime`; btrfs also gets `discard=async` on SSDs (`lsblk` ROTA 0).
 Only the tools of the chosen filesystem are installed (btrfs-progs or xfsprogs).
-usrkrnl has no initramfs, so it builds the root filesystem into the kernel (`CONFIG_BTRFS_FS=y` or `CONFIG_XFS_FS=y`).
+usrkrnl has no initramfs on a plain root partition, so it builds the root filesystem into the kernel (`CONFIG_BTRFS_FS=y` or `CONFIG_XFS_FS=y`).
 
 ## Snapshots and rollback
 
@@ -274,5 +274,5 @@ system is initialised by the installer. No Flatpak/Snap.
 
 ## Limits
 
-- x86_64 with UEFI only. Void: glibc only. Gentoo: OpenRC only. Alpine: Wi-Fi of the live ISO (wpa_supplicant) is not taken over, use `iwctl` after the reboot. No disk encryption (usrkrnl boots without initramfs).
+- x86_64 with UEFI only. Void: glibc only. Gentoo: OpenRC only. Alpine: Wi-Fi of the live ISO (wpa_supplicant) is not taken over, use `iwctl` after the reboot. The installer does not set up disk encryption (usrkrnl itself works on an existing LUKS root, see [usrkrnl/README.md](usrkrnl/README.md#encrypted-root-luks-lvm-raid)).
 - The installer erases the chosen disk completely, no dual boot.
