@@ -32,6 +32,17 @@ running() {
 	v=$(version "$1")
 	[ "${v%% *}" = "$(uname -r)" ] && [ "#${v#*#}" = "$(uname -v)" ]
 }
+# Root on LUKS, LVM or RAID: every image has the name of its own initramfs compiled in (initrd=).
+# Remove those that no image names any more; not a single one if the names cannot be read
+clean() {
+	names=$(cat "$dir"/*.efi "$R$esp/EFI/BOOT/BOOTX64.EFI" 2>/dev/null | grep -aoE 'initramfs-[0-9][A-Za-z0-9._-]*-usr-[0-9]+\.img' | sort -u) || :
+	own=$(grep -aoE 'initramfs-[0-9][A-Za-z0-9._-]*-usr-[0-9]+\.img' "$img" | head -n1) || :
+	[ -n "$own" ] && [ -f "$dir/$own" ] || return 0
+	for i in "$dir"/initramfs-[0-9]*-usr-[0-9]*.img; do
+		[ -f "$i" ] || continue
+		printf '%s\n' "$names" | grep -qxF "${i##*/}" || run rm -f "$i"
+	done
+}
 # every DKMS package (NVIDIA, TUXEDO) must be built for this kernel and its modules must be loadable
 healthy() {
 	k=$(uname -r)
@@ -88,6 +99,7 @@ case ${1:-} in
 			fb=$(entry vmlinuz-usr-fallback.efi)
 			[ -n "$fb" ] || [ -n "$dry" ] || { say "fallback entry was not created"; exit 1; }
 		fi
+		clean   # initramfs of the previous fallback
 		say "fallback: $(version "$img") (Boot$fb)"
 	else
 		say "the installed image never booted, the existing fallback stays"
@@ -116,6 +128,7 @@ case ${1:-} in
 		run mv "$fbx.new" "$fbx"
 		[ -n "$dry" ] || sha256sum <"$fbx" | cut -d' ' -f1 >"$sum"
 	fi
+	clean
 	run sync
 	run rm -f "$mark"
 	say "$(uname -r) is now the default (Boot$new${r:+, then $r})"

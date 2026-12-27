@@ -161,5 +161,22 @@ is "hand-made fallback, old kernel runs: order stays" "0007,0000,0001,0002 pendi
 boot 7.3.11-usr 1; confirm
 is "hand-made fallback stays right behind the new kernel" "0000,0007,0001,0002 done" "$(state)"
 
+# root on LUKS: every image names its own initramfs
+initramfs() { echo "x initrd=/EFI/usrkrnl/initramfs-$2.img y" >>"$E/usrkrnl/$1"; echo "$2" >"$E/usrkrnl/initramfs-$2.img"; }
+images() { (cd "$E/usrkrnl" && echo *.img); }
+fresh; initramfs vmlinuz-usr.efi 7.3.5-usr-100; cp "$E/usrkrnl/vmlinuz-usr.efi" "$E/BOOT/BOOTX64.EFI"
+sha256sum <"$E/BOOT/BOOTX64.EFI" | cut -d' ' -f1 >"$E/usrkrnl/bootx64.sha256"; echo mine >"$E/usrkrnl/my.img"
+update 7.3.11-usr 1; initramfs vmlinuz-usr.efi 7.3.11-usr-200
+is "initramfs: fallback keeps its own" "initramfs-7.3.11-usr-200.img initramfs-7.3.5-usr-100.img my.img" "$(images)"
+boot 7.3.11-usr 1; confirm
+is "initramfs: after success the one of the fallback stays" "0000,00AA,0001,0002 done initramfs-7.3.11-usr-200.img initramfs-7.3.5-usr-100.img my.img" "$(state) $(images)"
+confirm --prepare
+is "initramfs: the one of the previous fallback goes" "initramfs-7.3.11-usr-200.img my.img" "$(images)"
+image "$E/usrkrnl/vmlinuz-usr.efi" 7.4.1-usr 1; initramfs vmlinuz-usr.efi 7.4.1-usr-300; modules 7.4.1-usr   # never boots
+confirm --prepare; image "$E/usrkrnl/vmlinuz-usr.efi" 7.4.1-usr 2; initramfs vmlinuz-usr.efi 7.4.1-usr-400; boot 7.4.1-usr 2; confirm
+is "initramfs: the one of a kernel that never booted goes after the next success" "initramfs-7.3.11-usr-200.img initramfs-7.4.1-usr-400.img my.img" "$(images)"
+image "$E/usrkrnl/vmlinuz-usr.efi" 7.4.1-usr 2; confirm --prepare
+is "initramfs: names unreadable, nothing is removed" "initramfs-7.3.11-usr-200.img initramfs-7.4.1-usr-400.img my.img" "$(images)"
+
 echo "1..$n"
 exit $fail

@@ -5,7 +5,9 @@
 # this script ran (localmodconfig), has the drivers for the root disk and its
 # filesystem built in, the CPU microcode embedded and the kernel command line
 # compiled in. It boots directly from the UEFI firmware (EFI stub), without
-# initramfs and without bootloader.
+# initramfs and without bootloader. Only if the root filesystem is on LUKS, LVM
+# or RAID, an initramfs is made (mkinitcpio, dracut or mkinitfs) and put next to
+# the kernel; its name is compiled in, so every kernel image keeps its own one.
 #
 # usrkrnl is upstream Linux (KVER below) plus the patches in patches/. The
 # source is downloaded from kernel.org, checked and patched on the first run
@@ -33,6 +35,7 @@ BASE=""
 LABEL="usrkrnl"
 CMDLINE_ARGS=""
 CMDLINE_SET=0
+IRTOOL=auto
 EXTRA=()
 MODLISTS=()
 
@@ -55,6 +58,8 @@ Usage: usrkrnl/setup [options]   (kernel $KVER)
   --label NAME       name of the UEFI boot entry (default: usrkrnl)
   --cmdline "ARGS"   extra kernel parameters instead of the ones of the running
                      kernel (root=, rw, rootwait, rootfstype are always set)
+  --initramfs TOOL   mkinitcpio, dracut or mkinitfs; only used if root is on LUKS,
+                     LVM or RAID (default: auto, the one of this system)
   --tree DIR         use this (already patched) kernel source tree instead of
                      downloading one to $SRC/linux-$KVER
   -h, --help         show this help
@@ -80,6 +85,7 @@ while (($#)); do
 		--extra) EXTRA+=("$(readlink -f "${2:?}")"); shift ;;
 		--label) LABEL=${2:?}; shift ;;
 		--cmdline) CMDLINE_ARGS=$2; CMDLINE_SET=1; shift ;;
+		--initramfs) IRTOOL=${2:?}; shift ;;
 		--tree) TREE=$(readlink -f "${2:?}"); shift ;;
 		-h|--help) usage; exit 0 ;;
 		*) usage >&2; die "unknown option: $1" ;;
@@ -87,6 +93,7 @@ while (($#)); do
 	shift
 done
 
+case $IRTOOL in auto|mkinitcpio|dracut|mkinitfs) ;; *) die "--initramfs: mkinitcpio, dracut or mkinitfs" ;; esac
 [[ $(uname -m) == x86_64 ]] || die "usrkrnl/setup only supports x86_64"
 ((EUID != 0)) || die "run as a normal user, sudo/doas is used where needed"
 # an installed UsrsideOS says ID=usrside, its base system is in ID_LIKE (arch, void, gentoo or alpine)
@@ -121,7 +128,7 @@ else die "neither sudo nor doas found"; fi
 root_tools() {
 	local miss
 	miss=$($SUDO sh -c 'for t; do command -v "$t" >/dev/null || printf " %s" "$t"; done' sh \
-		make depmod zstd install ln mv sha256sum tee blkid efibootmgr) || die "$SUDO sh does not work"
+		make depmod zstd install ln mv sha256sum tee blkid efibootmgr ${IRTOOL:+"$IRTOOL"}) || die "$SUDO sh does not work"
 	[[ -z $miss ]] || die "missing for root (PATH of $SUDO):$miss ($HINT)"
 }
 
@@ -291,13 +298,36 @@ src=${src%%\[*}
 fstype=$(findmnt -no FSTYPE /)
 rootdev=$(readlink -f "$src")
 [[ -b $rootdev ]] || die "root filesystem is not on a block device ($src)"
-rtype=$(lsblk -dno TYPE "$rootdev")
-[[ $rtype == part ]] ||
-	die "root is on a '$rtype' device (LUKS, LVM, RAID ...). That needs an initramfs, which usrkrnl does not use."
-partuuid=$(lsblk -dno PARTUUID "$rootdev")
-[[ -n $partuuid ]] || partuuid=$($SUDO blkid -s PARTUUID -o value "$rootdev")
-[[ -n $partuuid ]] || die "no PARTUUID for $rootdev (GPT partition table needed)"
-msg "Root: $rootdev ($fstype), PARTUUID=$partuuid"
+# Everything the root filesystem lies on, down to the disks: "TYPE KNAME" per line. Only partition
+# and disk: no initramfs, the kernel mounts root itself. LUKS, LVM or RAID in between: initramfs.
+roots=("$rootdev")
+if [[ $fstype == btrfs ]]; then   # may have several devices
+	for d in "/sys/fs/btrfs/$(findmnt -no UUID /)/devices"/*; do
+		[[ -e $d && /dev/${d##*/} != "$rootdev" ]] && roots+=("/dev/${d##*/}")
+	done
+fi
+CHAIN=$(for d in "${roots[@]}"; do lsblk -snlo TYPE,KNAME "$d"; done | awk '!n[$0]++')
+CRYPT=0 LVM=0 RAID=0
+while read -r t d; do
+	case $t in
+		part|disk) ;;
+		crypt) CRYPT=1 ;;
+		lvm) LVM=1 ;;
+		raid*|linear|md) RAID=1 ;;
+		*) die "root is on a '$t' device ($d), usrkrnl/setup only knows partitions, LUKS, LVM and RAID" ;;
+	esac
+done <<<"$CHAIN"
+INITRD=$((CRYPT | LVM | RAID))
+if ((INITRD)); then
+	msg "Root: $rootdev ($fstype) on$( ((CRYPT)) && echo ' LUKS')$( ((LVM)) && echo ' LVM')$( ((RAID)) && echo ' RAID'): with initramfs"
+else
+	IRTOOL=""
+	[[ $(lsblk -dno TYPE "$rootdev") == part ]] || die "root is on a whole disk ($rootdev), a GPT partition is needed"
+	partuuid=$(lsblk -dno PARTUUID "$rootdev")
+	[[ -n $partuuid ]] || partuuid=$($SUDO blkid -s PARTUUID -o value "$rootdev")
+	[[ -n $partuuid ]] || die "no PARTUUID for $rootdev (GPT partition table needed)"
+	msg "Root: $rootdev ($fstype), PARTUUID=$partuuid"
+fi
 
 declare -A seen=()
 want=()
@@ -310,11 +340,14 @@ add_mod() {
 	for d in $(modinfo -F softdep "$m" 2>/dev/null | tr ' ' '\n' | grep -v ':$' || true); do add_mod "$d"; done
 }
 add_mod "$fstype"
-p=$(readlink -f "/sys/class/block/$(basename "$rootdev")")
-while [[ $p == /sys/devices/* ]]; do
-	[[ -e $p/driver/module ]] && add_mod "$(basename "$(readlink -f "$p/driver/module")")"
-	p=${p%/*}
-done
+while read -r t d; do
+	[[ $t == part || $t == disk ]] || continue
+	p=$(readlink -f "/sys/class/block/$d")
+	while [[ $p == /sys/devices/* ]]; do
+		[[ -e $p/driver/module ]] && add_mod "$(basename "$(readlink -f "$p/driver/module")")"
+		p=${p%/*}
+	done
+done <<<"$CHAIN"
 
 rootsyms=()
 for m in "${want[@]}"; do
@@ -336,6 +369,18 @@ esac
 if [[ -n $fssym ]]; then
 	for s in "$fssym" "${fsdeps[@]}"; do kconf --enable "$s"; done   # unknown symbols are dropped by olddefconfig
 	[[ " ${rootsyms[*]} " == *" $fssym "* ]] || rootsyms+=("$fssym")
+fi
+if ((INITRD)); then
+	need=(BLK_DEV_INITRD BINFMT_SCRIPT DEVTMPFS TMPFS)
+	((CRYPT || LVM)) && need+=(BLK_DEV_DM)
+	((CRYPT)) && need+=(DM_CRYPT CRYPTO_XTS CRYPTO_AES CRYPTO_SHA256)
+	((RAID)) && need+=(BLK_DEV_MD)
+	# best effort: decompressors, what cryptsetup uses to open a volume, a keyboard for the passphrase
+	for s in MD RD_ZSTD RD_GZIP RD_XZ RD_LZ4 "${need[@]}" CRYPTO_AES_NI_INTEL CRYPTO_CBC CRYPTO_ESSIV CRYPTO_SHA512 \
+		CRYPTO_USER_API_HASH CRYPTO_USER_API_SKCIPHER INPUT_KEYBOARD KEYBOARD_ATKBD SERIO SERIO_I8042 \
+		HID HID_GENERIC USB_HID USB_XHCI_HCD USB_XHCI_PCI; do kconf --enable "$s"; done
+	if ((RAID)); then for s in MD_RAID0 MD_RAID1 MD_RAID10 MD_RAID456; do kconf --enable "$s"; done; fi
+	rootsyms+=("${need[@]}")
 fi
 msg "Built in for the root disk: ${rootsyms[*]:-(already built in)}"
 
@@ -382,12 +427,100 @@ else
 fi
 
 # ---------------------------------------------------------------- 6. command line
-set -f
-args=()
 if ((CMDLINE_SET)); then src_args=$CMDLINE_ARGS; else src_args=$(</proc/cmdline); fi
+
+# With an initramfs: choose the tool and what it needs on the command line to find the root disk.
+# Sets IRTOOL, INITRAMFS (file name on the ESP) and IRARGS.
+KEYFILES='(^|/)(crypto_keyfile\.bin|cryptsetup-keys\.d/[^/]+)$'   # LUKS keys inside an initramfs
+initramfs_plan() {
+	local a t v d name uuid hooks="" files="" style trust=0 rootarg="" own=() nr=0
+	# HOOKS and FILES as mkinitcpio reads them
+	if command -v mkinitcpio >/dev/null && [[ -r /etc/mkinitcpio.conf ]]; then
+		v=$(bash -c 'for f in /etc/mkinitcpio.conf /etc/mkinitcpio.conf.d/*.conf; do [ -r "$f" ] && . "$f"; done
+			echo "${HOOKS[*]}"; echo "${FILES[*]}"' 2>/dev/null) || true
+		hooks=" ${v%%$'\n'*} " files=${v#*$'\n'}
+	fi
+	missing_hook() {   # -> name of the hook that mkinitcpio.conf lacks
+		if ((CRYPT)) && [[ $hooks != *" encrypt "* && $hooks != *" sd-encrypt "* ]]; then
+			[[ $hooks == *" systemd "* ]] && echo sd-encrypt || echo encrypt
+		elif ((LVM)) && [[ $hooks != *" lvm2 "* ]]; then echo lvm2
+		elif ((RAID)) && [[ $hooks != *" mdadm_udev "* && $hooks != *" mdadm "* ]]; then echo mdadm_udev
+		fi
+	}
+	if [[ $IRTOOL == auto ]]; then
+		if [[ $src_args == *cryptroot=* ]] && command -v mkinitfs >/dev/null; then IRTOOL=mkinitfs
+		elif command -v mkinitcpio >/dev/null && { [[ -z $(missing_hook) ]] || ! command -v dracut >/dev/null; }; then IRTOOL=mkinitcpio
+		else for t in dracut mkinitfs; do command -v $t >/dev/null && { IRTOOL=$t; break; }; done; fi
+		[[ $IRTOOL != auto ]] || die "root needs an initramfs, but there is no mkinitcpio, dracut or mkinitfs"
+	fi
+	command -v "$IRTOOL" >/dev/null || die "missing tool: $IRTOOL (--initramfs)"
+	style=$IRTOOL
+	if [[ $IRTOOL == mkinitcpio ]]; then
+		t=$(missing_hook)
+		[[ -z $t ]] || die "HOOKS in /etc/mkinitcpio.conf lacks '$t' (before 'filesystems'), the initramfs could not open the root disk"
+		for a in $files; do
+			[[ ! $a =~ $KEYFILES ]] || die "FILES in /etc/mkinitcpio.conf puts the LUKS key $a into the initramfs; on the unencrypted EFI partition everybody could read it. Remove it (usrkrnl then asks for the passphrase)."
+		done
+		[[ $hooks == *" encrypt "* ]] && style=encrypt || style=sd-encrypt
+	fi
+
+	# the arguments of the running system are right if their root= is the present root (not on a live system)
+	for a in $src_args; do [[ $a == root=* ]] && rootarg=${a#root=}; done
+	if [[ -n $rootarg ]]; then
+		rootarg=${rootarg//\"/}
+		d=$(findfs "$rootarg" 2>/dev/null || $SUDO findfs "$rootarg" 2>/dev/null) || d=$rootarg
+		d=$(readlink -f "$d") || d=""
+		[[ -n $d && " ${roots[*]} " == *" $d "* ]] && trust=1 || rootarg=""
+	elif ((CMDLINE_SET)); then trust=1
+	fi
+	[[ -n $rootarg ]] || rootarg=UUID=$(findmnt -no UUID /)
+	[[ $rootarg != UUID= ]] || die "no UUID for the root filesystem"
+	IRARGS="root=$rootarg"
+	if ((trust)); then
+		for a in $src_args; do
+			case $style:$a in
+				encrypt:cryptdevice=*|encrypt:cryptkey=*|encrypt:crypto=*|mkinitfs:cryptroot=*|mkinitfs:cryptdm=*|mkinitfs:cryptkey=*|mkinitfs:cryptdiscards|mkinitfs:cryptheader=*|mkinitfs:cryptoffset=*) own+=("$a") ;;
+				sd-encrypt:rd.*|dracut:rd.*) own+=("$a") ;;
+			esac
+		done
+	fi
+	# otherwise: read them off the devices
+	if ((CRYPT)) && [[ " ${own[*]}" != *" cryptdevice="* && " ${own[*]}" != *" cryptroot="* && " ${own[*]}" != *" rd.luks."* ]] &&
+		! [[ $style == sd-encrypt && -e /etc/crypttab.initramfs ]]; then
+		while read -r t d; do
+			[[ $t == crypt ]] || continue
+			nr=$((nr + 1))
+			name=$(lsblk -dno NAME "/dev/$d")
+			v=/dev/$(lsblk -snlo KNAME "/dev/$d" | sed -n 2p)   # the LUKS partition below it
+			uuid=$(lsblk -dno UUID "$v")
+			[[ -n $uuid ]] || uuid=$($SUDO blkid -s UUID -o value "$v") || true
+			[[ -n $uuid ]] || die "no LUKS UUID for $v"
+			case $style in
+				encrypt) own+=("cryptdevice=UUID=$uuid:$name") ;;
+				sd-encrypt) own+=("rd.luks.name=$uuid=$name") ;;
+				dracut) own+=("rd.luks.uuid=$uuid") ;;
+				mkinitfs) own+=("cryptroot=UUID=$uuid" "cryptdm=$name") ;;
+			esac
+		done <<<"$CHAIN"
+		if ((nr > 1)) && [[ $style == encrypt || $style == mkinitfs ]]; then
+			die "root is on $nr LUKS volumes, the initramfs of $IRTOOL opens only one (mkinitcpio: use the hooks systemd and sd-encrypt)"
+		fi
+	fi
+	if ((LVM || RAID)) && [[ $style == dracut && " ${own[*]}" != *" rd.lvm."* && " ${own[*]}" != *" rd.md."* && " ${own[*]}" != *" rd.auto"* ]]; then
+		own+=(rd.auto=1)
+	fi
+	IRARGS+=${own[*]:+ ${own[*]}}
+	# a new name every time: nothing on the ESP is overwritten, usrkrnl-confirm removes what no kernel names any more
+	INITRAMFS=initramfs-$(mk -s kernelversion)$(sed -n 's/^CONFIG_LOCALVERSION="\(.*\)"$/\1/p' "$TREE/.config")-$(date +%s).img
+	msg "Initramfs: $IRTOOL ($style), $INITRAMFS"
+}
+set -f
+if ((INITRD)); then set +f; initramfs_plan; set -f; fi
+args=()
 for a in $src_args; do
 	case $a in
 		BOOT_IMAGE=*|initrd=*|root=*|rootfstype=*|rootwait|rw|ro|rd.*|cryptdevice=*) ;;
+		cryptkey=*|cryptroot=*|cryptdm=*|cryptdiscards|cryptheader=*|cryptoffset=*|crypto=*) ;;
 		# init= of the running live system is dropped; given with --cmdline it is the init of the new
 		# system (pure UsrsideOS: runit, s6, BusyBox init or systemd). A rebuild on an installed system
 		# keeps the running init= (without it pure UsrsideOS would boot /sbin/init instead of its init)
@@ -396,7 +529,8 @@ for a in $src_args; do
 	esac
 done
 set +f
-cmd="root=PARTUUID=$partuuid rw rootwait rootfstype=$fstype"
+if ((INITRD)); then cmd="initrd=/EFI/usrkrnl/$INITRAMFS $IRARGS rw rootwait rootfstype=$fstype"
+else cmd="root=PARTUUID=$partuuid rw rootwait rootfstype=$fstype"; fi
 if [[ $fstype == btrfs && " ${args[*]} " != *" rootflags="* ]]; then
 	sub=$(findmnt -no FSROOT /)
 	[[ $sub != / ]] && cmd+=" rootflags=subvol=$sub"
@@ -435,7 +569,7 @@ while IFS= read -r line; do
 	[[ $line =~ ^CONFIG_[A-Z0-9_]+= ]] || continue
 	grep -qxF "$line" "$TREE/.config" || warn "not applied: $line"
 done < <(cat "$FRAG" "${EXTRA[@]}")
-((bad == 0)) || die "config is not bootable without initramfs, see warnings above"
+((bad == 0)) || die "config is not bootable, see warnings above"
 KREL=$(mk -s kernelversion)$(sed -n 's/^CONFIG_LOCALVERSION="\(.*\)"$/\1/p' "$TREE/.config")
 cp "$TREE/.config" "$WORK/config-$KREL"
 msg "Config ready: $KREL (copy in $WORK/config-$KREL)"
@@ -484,6 +618,47 @@ if [[ $DISTRO == gentoo ]] && command -v emerge >/dev/null; then
 		warn "@module-rebuild failed"
 fi
 
+# Initramfs for LUKS, LVM, RAID: made and checked here, before anything on the ESP changes
+if ((INITRD)); then
+	IRFILE=/var/lib/usrkrnl/$INITRAMFS
+	msg "Making the initramfs with $IRTOOL (log: $WORK/initramfs.log)"
+	$SUDO mkdir -p /var/lib/usrkrnl
+	$SUDO sh -c 'rm -f /var/lib/usrkrnl/initramfs-*.img'
+	feat="base keymap kms ata nvme scsi usb virtio mmc $fstype"
+	((CRYPT)) && feat+=" cryptsetup"; ((LVM)) && feat+=" lvm"; ((RAID)) && feat+=" raid"
+	add=""
+	((CRYPT)) && add+=" crypt"; ((LVM)) && add+=" lvm"; ((RAID)) && add+=" mdraid"
+	case $IRTOOL in
+		mkinitcpio) gen=(mkinitcpio -k "$KREL" -g "$IRFILE"); [[ -z $fwsrc ]] || gen+=(-S microcode); list="lsinitcpio" ;;
+		dracut) gen=(dracut --force --hostonly --kver "$KREL" --add "${add# }"); [[ -z $fwsrc ]] || gen+=(--no-early-microcode)
+			gen+=("$IRFILE"); list="lsinitrd" ;;
+		mkinitfs) gen=(mkinitfs -F "$feat" -o "$IRFILE" "$KREL"); list="" ;;
+	esac
+	# umask: like the distributions, only root may read it
+	$SUDO sh -c 'umask 077; exec "$@"' sh "${gen[@]}" >"$WORK/initramfs.log" 2>&1 || {
+		tail -n 20 "$WORK/initramfs.log" >&2
+		die "$IRTOOL failed, the installed kernel stays as it is"
+	}
+	$SUDO test -s "$IRFILE" || die "$IRTOOL made no $IRFILE, the installed kernel stays as it is"
+	if [[ -n $list ]]; then $SUDO "$list" "$IRFILE"
+	else $SUDO cat "$IRFILE" | case $($SUDO od -An -tx1 -N4 "$IRFILE" | tr -d ' ') in
+		1f8b*) gzip -dc ;; 28b52ffd) zstd -qdc ;; fd377a58) xz -dc ;; *) cat ;;
+	esac | cpio -t 2>/dev/null; fi >"$WORK/initramfs.list" || die "the initramfs cannot be read"
+	for t in $( ((CRYPT)) && echo cryptsetup) $( ((LVM)) && echo lvm) $( ((RAID)) && echo mdadm); do
+		grep -q "$t" "$WORK/initramfs.list" || die "no $t in the initramfs, it could not open the root disk ($WORK/initramfs.list)"
+	done
+	# The ESP is not encrypted: a key file in the initramfs would give the disk away. Usual names,
+	# and what crypttab and the command line point to
+	keys=$( { grep -E "$KEYFILES" "$WORK/initramfs.list" || true
+		{ $SUDO cat /etc/crypttab /etc/crypttab.initramfs 2>/dev/null || true; } | awk '!/^#/ && $3 ~ /^\// && $3 !~ /^\/dev\// { print $3 }'
+		tr ' ' '\n' <<<"$cmd" | sed -n 's/^cryptkey=rootfs://p; s/^rd\.luks\.key=\([0-9a-f-]*=\)\{0,1\}\(\/[^:]*\)$/\2/p'
+	} | while read -r k; do
+		awk -v k="${k#/}" '{ n = $NF; sub(/^\.?\//, "", n) } n == k { print "/" k; exit }' "$WORK/initramfs.list"
+	done | sort -u)
+	[[ -z $keys ]] || { $SUDO rm -f "$IRFILE"; die "LUKS key in the initramfs, on the unencrypted EFI partition everybody could read it: ${keys//$'\n'/ }. Remove it from the $IRTOOL configuration (usrkrnl then asks for the passphrase)."; }
+	grep -qaF "$INITRAMFS" "$TREE/arch/x86/boot/bzImage" || die "the kernel image does not name $INITRAMFS"
+fi
+
 ESP=$(bootctl --print-esp-path 2>/dev/null || true)
 if [[ -z $ESP ]]; then
 	for d in /efi /boot /boot/efi; do
@@ -505,7 +680,22 @@ elif [[ -d /run/systemd/system ]]; then
 	$SUDO systemctl enable -q usrkrnl-confirm.service || warn "usrkrnl-confirm.service could not be enabled"
 fi
 old=$(usrkrnl_entry)
+if ((INITRD)); then   # initramfs, new image and its temporary copies, fallback copy of the old image, 4 MiB reserve
+	kib() { $SUDO sh -c '[ ! -e "$1" ] || wc -c <"$1"' sh "$1" | awk '{ n = $1 } END { print int(n / 1024) + 1 }'; }
+	needk=$(($(kib "$IRFILE") + 2 * $(kib "$TREE/arch/x86/boot/bzImage") + $(kib "$ESP/EFI/usrkrnl/vmlinuz-usr.efi") + 4096))
+	freek=$(df -Pk "$ESP" | awk 'NR == 2 { print $4 }')
+	((freek >= needk)) || die "not enough space on $ESP: $((needk / 1024)) MiB needed, $((freek / 1024)) MiB free. Nothing changed there."
+fi
 $SUDO /usr/local/bin/usrkrnl-confirm --prepare || die "the working kernel could not be kept as fallback, nothing replaced"
+if ((INITRD)); then   # before the kernel that needs it
+	new=$ESP/EFI/usrkrnl/$INITRAMFS
+	$SUDO install -Dm600 "$IRFILE" "$new.new"
+	sync
+	$SUDO cmp -s "$IRFILE" "$new.new" || { $SUDO rm -f "$new.new"; die "the initramfs could not be written to $ESP, kernel not replaced"; }
+	$SUDO mv "$new.new" "$new"
+	$SUDO rm -f "$IRFILE"
+	msg "Initramfs: $new"
+fi
 $SUDO install -Dm644 "$TREE/arch/x86/boot/bzImage" "$ESP/EFI/usrkrnl/vmlinuz-usr.efi.new"
 $SUDO mv "$ESP/EFI/usrkrnl/vmlinuz-usr.efi.new" "$ESP/EFI/usrkrnl/vmlinuz-usr.efi"
 sync
