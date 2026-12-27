@@ -220,6 +220,8 @@ modules of the current system are carried over, so the kernel in `/boot` still f
 
 Upstream Linux stable plus the BORE scheduler, configured and built per machine
 by [`usrkrnl/setup`](usrkrnl/setup). Details: [usrkrnl/README.md](usrkrnl/README.md).
+It can also be [installed on a plain Arch Linux](usrkrnl/README.md#install-usrkrnl-on-a-plain-arch-linux),
+with [automatic updates](usrkrnl/README.md#automatic-updates).
 
 ## hopd
 
