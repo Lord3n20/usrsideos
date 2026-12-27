@@ -25,6 +25,59 @@ fragment ([`usrkrnl.config`](usrkrnl.config)), the patches and the `setup` scrip
   `clang lld llvm make bc flex bison perl python3 cpio`, openssl + libelf headers, `zstd curl efibootmgr`,
   optionally `dkms` for out-of-tree drivers (nvidia, ...); on Gentoo `emerge @module-rebuild` is run instead
 
+## Install usrkrnl on a plain Arch Linux
+
+usrkrnl does not need the UsrsideOS installer: clone the repository and run `setup` on the Arch system
+you already have. Check the [requirements](#requirements) first (UEFI, no LUKS/LVM/RAID on the root
+partition). The image is unsigned, so **Secure Boot has to be off**. The EFI partition has to be mounted
+at `/efi`, `/boot` or `/boot/efi`.
+
+1. Install the tools:
+
+   ```sh
+   sudo pacman -Syu --needed git base-devel clang lld llvm bc cpio perl python openssl libelf zstd curl efibootmgr
+   sudo pacman -S --needed intel-ucode   # AMD CPU: amd-ucode
+   ```
+
+   **NVIDIA:** the driver has to be a DKMS package, because the prebuilt ones only fit Arch's kernel:
+
+   ```sh
+   sudo pacman -S --needed dkms linux-headers nvidia-open-dkms   # older GPUs: the legacy *-dkms from the AUR
+   ```
+
+   If pacman asks to replace `nvidia-open` with `nvidia-open-dkms`, accept; `linux-headers` keeps the
+   driver working on the Arch kernel. `setup` then builds the module for usrkrnl too.
+2. Clone (run everything as your normal user, `setup` refuses root and calls `sudo` itself):
+
+   ```sh
+   git clone https://github.com/Lord3n20/usrsideos ~/usrsideos
+   ```
+
+3. **Plug in and use every device you need** (USB sticks, dock, eGPU, webcam, headset, Wi-Fi,
+   Bluetooth ...). Drivers of hardware that was never used are left out.
+4. Build and install, then reboot (10-40 minutes; stay on AC power, `setup` does not check the battery):
+
+   ```sh
+   ~/usrsideos/usrkrnl/setup --bootnext
+   reboot
+   ```
+
+5. Check:
+
+   ```sh
+   uname -r                                # ends in -usr
+   cat /var/log/usrkrnl-confirm.log        # "... is now the default", about 30 s after the boot
+   ```
+
+**Keep the `linux` package.** Its kernel and boot entry are your fallback and it keeps being updated by
+pacman as usual.
+
+**Fallback:** the new entry is only tried once (BootNext). If usrkrnl does not come up, reboot (hold the
+power button if it hangs) and the firmware starts what you booted before. Your old entry stays right
+behind usrkrnl in the boot order; to start it once: `efibootmgr` lists the entries, then
+`sudo efibootmgr -n XXXX && reboot`. `usrkrnl-confirm` only promotes a kernel on which all DKMS modules
+(e.g. NVIDIA) are loadable. Later updates keep the previous usrkrnl as an additional fallback.
+
 ## Usage
 
 ```sh
@@ -78,6 +131,108 @@ so `--base` should be a distribution kernel config, not a stripped one.
 Raise `KVER` in `setup`, check that `patches/` still apply (new BORE version from
 CachyOS if not), commit. On each machine: `git pull && usrkrnl/setup`.
 Old trees in `~/.local/src/usrkrnl` can be deleted once the new kernel boots.
+
+## Automatic updates
+
+New kernel versions arrive **only when `KVER` in [`setup`](setup) is raised in this repository**; a timer
+does not fetch newer kernels from kernel.org by itself. Changes to patches or config without a new `KVER`
+are not picked up either (run `setup` by hand for those).
+
+> **Trust:** automatic building runs whatever is in the repository, as a user with passwordless root.
+> Whoever can push to it (or to the fork you pull from) effectively has root on your machine. The pinned
+> checksum `KSUM` comes from the same repository and does not protect against that. If you do not want
+> that, run `git pull && usrkrnl/setup --bootnext` by hand.
+
+What matters when `setup` runs unattended:
+
+- It **always** rebuilds and reinstalls, even for an unchanged `KVER`, so a wrapper has to compare `KVER`
+  with `/var/lib/usrkrnl/version` (written by `setup` after an install).
+- Without a terminal `sudo` cannot ask for a password; `setup` then stops before the build. It runs
+  `sudo sh`, `make`, `install` ..., so a list of allowed commands would be root access anyway. The example
+  therefore uses a separate user that nobody logs in as, instead of passwordless sudo for your account.
+- It does not reboot. The next reboot you do yourself tries the new kernel once, as after a manual run.
+- If the download, patching, the build or DKMS fails, the unit fails, the installed kernel image stays
+  and the next timer run tries again.
+- On a running usrkrnl the module selection is kept (read from `/proc/config.gz`, which Arch's config
+  provides), so devices do not have to be plugged in during the update. New hardware still needs a manual
+  `setup --reminimize`.
+
+The following is an example for systemd. The wrapper logic and the unit syntax were tested; a complete
+unattended build as this separate user **has not been tested yet**, so watch the first one.
+
+Do the [manual installation](#install-usrkrnl-on-a-plain-arch-linux) first. Then create the user and its
+own clone:
+
+```sh
+sudo useradd --system --create-home --home-dir /var/lib/usrkrnl-build --shell /usr/bin/nologin usrkrnl-build
+echo 'usrkrnl-build ALL=(ALL:ALL) NOPASSWD: ALL' | sudo tee /etc/sudoers.d/20-usrkrnl-build
+sudo chmod 440 /etc/sudoers.d/20-usrkrnl-build && sudo visudo -c
+sudo -u usrkrnl-build -H git clone https://github.com/Lord3n20/usrsideos /var/lib/usrkrnl-build/usrsideos
+```
+
+`/usr/local/bin/usrkrnl-update` (`sudo chmod 755` it):
+
+```sh
+#!/bin/sh
+# pull the repository and build usrkrnl only if KVER changed
+set -eu
+repo=${USRKRNL_REPO:-$HOME/usrsideos}
+run=$(uname -r)
+case $run in *-usr) ;; *) echo "running $run, not usrkrnl: nothing done"; exit 0 ;; esac
+git -C "$repo" pull --ff-only --quiet
+new=$(sed -n 's/^KVER=\([0-9.]*\).*/\1/p' "$repo/usrkrnl/setup")
+[ -n "$new" ] || { echo "no KVER in $repo/usrkrnl/setup" >&2; exit 1; }
+have=$(cat "${USRKRNL_VERSION:-/var/lib/usrkrnl/version}" 2>/dev/null || true)
+if [ "$new" = "$have" ] || [ "$run" = "$new-usr" ]; then
+	echo "Linux $new is already installed"
+	exit 0
+fi
+exec "$repo/usrkrnl/setup" --bootnext
+```
+
+`/etc/systemd/system/usrkrnl-update.service`:
+
+```ini
+[Unit]
+Description=Update usrkrnl if KVER was raised
+Wants=network-online.target
+After=network-online.target
+# skipped on battery, the next timer run tries again
+ConditionACPower=true
+
+[Service]
+Type=oneshot
+User=usrkrnl-build
+ExecStart=/usr/local/bin/usrkrnl-update
+Nice=19
+IOSchedulingClass=idle
+```
+
+`/etc/systemd/system/usrkrnl-update.timer` (daily, because a run without a new version takes seconds):
+
+```ini
+[Unit]
+Description=Daily usrkrnl update check
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target
+```
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now usrkrnl-update.timer
+sudo systemctl start usrkrnl-update.service      # test run
+journalctl -u usrkrnl-update.service             # result; systemctl --failed shows failures
+```
+
+Nothing notifies you about a new or a failed build, so look at the journal now and then. The source trees
+pile up in `/var/lib/usrkrnl-build/.local/src/usrkrnl`; keep the one of the running kernel (DKMS builds
+against it) and delete older ones.
 
 ## Battery and performance
 
