@@ -379,6 +379,10 @@ if ((INITRD)); then
 	for s in MD RD_ZSTD RD_GZIP RD_XZ RD_LZ4 "${need[@]}" CRYPTO_AES_NI_INTEL CRYPTO_CBC CRYPTO_ESSIV CRYPTO_SHA512 \
 		CRYPTO_USER_API_HASH CRYPTO_USER_API_SKCIPHER INPUT_KEYBOARD KEYBOARD_ATKBD SERIO SERIO_I8042 \
 		HID HID_GENERIC USB_HID USB_XHCI_HCD USB_XHCI_PCI; do kconf --enable "$s"; done
+	# DM_CRYPT=y is only possible if these are not modules
+	if ((CRYPT)); then for s in ENCRYPTED_KEYS TRUSTED_KEYS; do
+		if grep -q "^CONFIG_$s=m" "$TREE/.config"; then kconf --enable "$s"; fi
+	done; fi
 	if ((RAID)); then for s in MD_RAID0 MD_RAID1 MD_RAID10 MD_RAID456; do kconf --enable "$s"; done; fi
 	rootsyms+=("${need[@]}")
 fi
