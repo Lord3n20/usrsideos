@@ -114,6 +114,7 @@ gestures {
 // Autologin auf tty1 → gleich sperren
 spawn-at-startup "swaylock"  // nur-autolock
 spawn-at-startup "waybar"  // nur-waybar
+spawn-at-startup "/usr/local/lib/usrsideos/willkommen"  // nur-mako
 
 binds {
     // === System & Übersicht ===

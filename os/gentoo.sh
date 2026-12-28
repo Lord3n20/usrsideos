@@ -32,7 +32,7 @@ UCODE_AMD=""                  # AMD microcode is part of linux-firmware
 # (Steam needs the steam-overlay), TUXEDO drivers, the PulseAudio Bluetooth module (USE flag)
 declare -A PKG=(
 	[desktop]="gui-wm/niri x11-terms/kitty gui-apps/xwayland-satellite sys-apps/xdg-desktop-portal-gnome gui-apps/wl-clipboard media-fonts/noto media-fonts/noto-cjk media-fonts/noto-emoji media-fonts/dejavu media-fonts/liberation-fonts media-fonts/jetbrains-mono media-fonts/symbols-nerd-font app-misc/brightnessctl"
-	[waybar]="gui-apps/waybar media-sound/playerctl app-misc/jq" [rofi]="x11-misc/rofi dev-python/pygobject gui-libs/gtk-layer-shell" [mako]=gui-apps/mako [lock]="gui-apps/swaylock gui-apps/swayidle"
+	[waybar]="gui-apps/waybar media-sound/playerctl app-misc/jq" [rofi]="x11-misc/rofi dev-python/pygobject gui-libs/gtk-layer-shell" [mako]="gui-apps/mako x11-libs/libnotify" [lock]="gui-apps/swaylock gui-apps/swayidle"
 	[polkit]=gnome-extra/polkit-gnome [swaybg]=gui-apps/swaybg
 	[sound]="media-sound/pulseaudio-daemon media-libs/libpulse media-sound/pulsemixer sys-firmware/sof-firmware"
 	[bluetooth]=net-wireless/bluez [ssh]=net-misc/openssh [wireguard]=net-vpn/wireguard-tools

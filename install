@@ -904,7 +904,7 @@ niri_config() {
 	# org.freedesktop.locale1, so an empty xkb block would leave niri on the US layout
 	xkb=${KEYMAP%%-*}; [[ $xkb == uk ]] && xkb=gb
 	if [[ -n $xkb ]]; then sed -i "s/@XKB@/$xkb/" "$c"; else sed -i '/layout "@XKB@"/d' "$c"; fi
-	for x in waybar rofi lock sound hopd autolock; do
+	for x in waybar rofi mako lock sound hopd autolock; do
 		case $x in
 			waybar) [[ -x $MNT/usr/bin/waybar ]] && on=1 || on=0 ;;
 			hopd) on=$((H_NIRI)) ;;
@@ -936,7 +936,10 @@ desktop_configs() {
 		install -Dm755 "$d/bin/rofi" "$MNT/usr/local/bin/rofi"
 		install -Dm755 "$d/bin/rofi-fang" "$MNT/usr/local/lib/usrsideos/rofi-fang"
 	fi
-	opt_on mako && install -Dm644 "$d/mako/config" "$h/.config/mako/config"
+	if opt_on mako; then
+		install -Dm644 "$d/mako/config" "$h/.config/mako/config"
+		install -Dm755 "$d/bin/willkommen" "$MNT/usr/local/lib/usrsideos/willkommen"
+	fi
 	opt_on lock && install -Dm644 "$d/swaylock/config" "$h/.config/swaylock/config"
 	[[ -x $MNT/usr/bin/kitty ]] && install -Dm644 "$d/kitty/kitty.conf" "$h/.config/kitty/kitty.conf"
 	return 0

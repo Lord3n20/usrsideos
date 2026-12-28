@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# UsrsideOS: einmaliger, dezenter Hinweis beim ersten Start des Desktops (niri spawn-at-startup).
+# Erneut zeigen: ~/.local/state/usrsideos/willkommen löschen.
+marke=${XDG_STATE_HOME:-$HOME/.local/state}/usrsideos/willkommen
+[[ -e $marke ]] && exit 0
+command -v notify-send >/dev/null 2>&1 || exit 0
+case ${LC_ALL:-${LC_MESSAGES:-${LANG:-}}} in de*) de=1 ;; *) de=0 ;; esac
+t() { if ((de)); then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+
+sleep "${WILLKOMMEN_WARTEN:-5}"   # mako und Netz (DHCP) brauchen einen Moment
+text=
+command -v rofi >/dev/null 2>&1 && text="$(t 'Programme: Mod+Space' 'Programs: Mod+Space')"$'\n'
+text+=$(t 'Alle Tasten: Mod+Shift+/  (Mod = Windows-Taste)' 'All keys: Mod+Shift+/  (Mod = Windows key)')
+notify-send -a UsrsideOS -t 30000 "$(t 'Willkommen' 'Welcome')" "$text" || exit 0
+mkdir -p "${marke%/*}" && : >"$marke"
+
+# nur wenn passend: offline mit WLAN-Karte bzw. Updates vorhanden
+if compgen -G '/sys/class/net/*/wireless' >/dev/null && [[ -z $(ip route show default 2>/dev/null) ]]; then
+	notify-send -a UsrsideOS -t 30000 "$(t 'Kein Netz' 'Offline')" \
+		"$(t 'WLAN wählen: Klick auf das Netz-Symbol oben rechts.' 'Choose Wi-Fi: click the network icon at the top right.')"
+elif command -v checkupdates >/dev/null 2>&1; then
+	n=$(checkupdates 2>/dev/null | wc -l)
+	((n > 0)) && notify-send -a UsrsideOS -t 20000 "Updates" \
+		"$(t "$n Pakete können aktualisiert werden (rcyay oder sudo pacman -Syu)." "$n packages can be updated (rcyay or sudo pacman -Syu).")"
+fi
+exit 0

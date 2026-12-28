@@ -63,7 +63,8 @@
 		"exec": "~/.config/waybar/scripts/checkupdates.sh",
 		"return-type": "json",
 		"interval": 600,
-		"signal": 8
+		"signal": 8,
+		"on-click": "~/.config/waybar/scripts/update.sh"
 	},
 	"pulseaudio": {
 		"format": "<span size='15360'>{icon}</span>",
@@ -122,8 +123,8 @@
 		"tooltip-format-wifi": "<b>Netz</b>: {essid}\n<b>IP-Adresse</b>: {ipaddr}\n<b>Signal</b>: {signalStrength} % ({signaldBm} dBm)",
 		"tooltip-format-ethernet": "<b>Kabel</b>: {ifname}\n<b>IP-Adresse</b>: {ipaddr}",
 		"tooltip-format-disconnected": "Kein Netz",
-		// WLAN wählen: iwd (iwctl) im Terminal
-		"on-click": "kitty -e iwctl"
+		// WLAN wählen: Liste in rofi (iwd)
+		"on-click": "~/.config/waybar/scripts/wlan.sh"
 	},
 	"memory": {
 		"format": "{icon} {percentage}",
