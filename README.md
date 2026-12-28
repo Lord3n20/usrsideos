@@ -23,17 +23,21 @@ Boot the ISO of the base system in **UEFI mode**, connect to the internet, then:
 | Gentoo minimal (experimental) | `wget https://github.com/Lord3n20/usrsideos/archive/main.tar.gz && tar xf main.tar.gz && usrsideos-main/install` |
 | Alpine standard (experimental) | log in as `root`, then `setup-interfaces -r && setup-apkrepos -c1 && apk add bash git && git clone https://github.com/Lord3n20/usrsideos && usrsideos/install` (setup-interfaces also asks for Wi-Fi) |
 
-Set disk, user etc. in the menu, then **Install**. The disk is erased completely:
-1 GiB EFI partition and the rest as the root filesystem (default btrfs with `@`, `@home`, zstd, see below).
+The installer asks for the disk, then for the user, and shows **Install**; everything else is preset
+(profile `desktop`, keyboard and time zone taken from the live system, hardware detected) and can be
+changed under **Customize**. It speaks German while the system language is German (the default). Without
+network it offers to open `iwctl`. The disk is erased completely after a last confirmation: 1 GiB EFI
+partition and the rest as the root filesystem (default btrfs with `@`, `@home`, zstd, see below).
 
-| Menu entry | What happens |
+| Under Customize | What happens |
 |---|---|
-| Profile | `minimal` (default) or `desktop`, presets everything below |
+| Profile | `desktop` (preset) or `minimal`, presets everything below |
 | Autologin + niri | tty1 logs in by itself and starts niri (needs the niri desktop); never an open shell on tty1, after 3 crashes in 2 min only a hint instead of a restart loop, tty2 = normal login to repair (pure UsrsideOS); on pure UsrsideOS a silent boot (loglevel=3, no login messages, no console cursor; with `quiet` rc.start logs to /run/rc.start.log, s6 to /run/uncaught-logs) |
-| hopd | only the selected parts are compiled in; values (watts, brightness, panel) are asked for |
+| hopd | only the selected parts are compiled in; values (watts, brightness, panel) under Advanced |
 | Packages | every option on its own (see the table below), plus your own packages (Arch: prefix `aur:` = AUR) |
 | Filesystem | btrfs (subvolumes, compression) or XFS, see [Filesystem](#filesystem) |
 | Build usrkrnl | kernel with only this machine's drivers, BORE, clang ThinLTO, no initramfs (10–40 min) |
+| Advanced | hopd values, kernel parameters, btrfs subvolumes and compression |
 
 | | Arch | Void | Gentoo | Alpine |
 |---|---|---|---|---|
@@ -48,7 +52,8 @@ Everything distribution specific lives in `os/<id>.sh`; `install` itself is shar
 The installer keeps a copy of this repository in `~/usrsideos` for later rebuilds.
 `fastfetch` shows the small UsrsideOS logo; the big one: `fastfetch --logo /usr/share/usrsideos/logo.txt --logo-color-1 37 --logo-color-2 96`.
 
-Defaults are a German setup: `KEYMAP=de-latin1`, `LOCALE=de_DE.UTF-8`, `TIMEZONE=Europe/Berlin`; change them in the menu or set them in the answers file.
+Defaults are a German setup: `KEYMAP=de-latin1`, `LOCALE=de_DE.UTF-8`, `TIMEZONE=Europe/Berlin`; change them under Customize or set them in the answers file (which
+still defaults to the `minimal` profile).
 
 Unattended installs (for tests): `install --answers FILE`, where FILE sets `DISK`, `USERNAME`, `PASSWORD`
 and optionally any other variable from the top of `install` (e.g. `USRKRNL=0`). `PROFILE=minimal|desktop`

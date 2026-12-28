@@ -139,11 +139,30 @@ OPTIONS=(
 # system may export the same names (Gentoo: LESS='-R -M --shift 5'; BROWSER, TMUX inside tmux …).
 # Every other setting has its default above, so the environment cannot reach it either.
 for ((i = 0; i < ${#OPTIONS[@]}; i += 4)); do unset "${OPTIONS[i]^^}"; done
+declare -A LABEL_DE=(
+	[desktop]="niri-Desktop (niri, kitty, xwayland-satellite, Portal, Zwischenablage, Schriften)"
+	[waybar]="waybar (Leiste oben)" [rofi]="rofi (Programmstarter, Mod+Space)" [mako]="mako (Benachrichtigungen)"
+	[lock]="Sperrbildschirm + Sperre bei Inaktivität (Mod+L)" [polkit]="polkit-Agent (Passwortfragen von Programmen)"
+	[swaybg]="swaybg (einfarbiger Hintergrund)" [sound]="Ton: PulseAudio + pulsemixer" [bluetooth]="Bluetooth (bluez)"
+	[sound_bt]="Bluetooth-Modul für PulseAudio" [ssh]="OpenSSH (Client; der Server bleibt aus)"
+	[wireguard]="WireGuard-Werkzeuge" [neovim]="neovim (Editor)" [btop]="btop (Prozessmonitor)"
+	[fastfetch]="fastfetch (Systeminfo mit UsrsideOS-Logo)" [bashcomp]="bash-completion" [fzf]="fzf (unscharfe Suche)"
+	[tmux]="tmux (Terminal-Multiplexer)" [less]="less (Textbetrachter)" [unzip]="unzip" [wget]="wget"
+	[pkgtools]="Paketcache aufräumen (pacman-contrib, wöchentlich)" [mpv]="mpv (Videoplayer)"
+	[zathura]="zathura (PDF-Betrachter)" [feh]="feh (Bildbetrachter)" [browser]="Webbrowser" [yay]="yay (AUR-Helfer)"
+	[intel_media]="Intel-Videobeschleunigung (intel-media-driver)" [nvidia]="NVIDIA-Treiber"
+	[bolt]="Thunderbolt-Verwaltung (bolt)" [tuxedo]="TUXEDO-Laptoptreiber" [printing]="Drucken + Scannen (CUPS)"
+	[fish]="fish-Shell" [office]="LibreOffice" [games]="Steam + MangoHud" [latex]="LaTeX (TeX-Live-Basis)"
+)
 declare -A SEL=()   # option key -> 0/1
 declare -A EXPL=()  # keys chosen explicitly (answers file, changed in the menu) -> 1
 RESOLVED="" CONFLICT=""
 
 # ---------------------------------------------------------------- helpers
+# the interactive installer speaks German on a German system; --answers stays English (scripts read it)
+de_ui() { [[ -z $ANSWERS && $LOCALE == de* ]]; }
+t() { if de_ui; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+yn() { if (($1)); then t ja yes; else t nein no; fi; }
 ERRFILE=/tmp/usrsideos-error
 NOTEFILE=/tmp/usrsideos-notes
 SUDO_TMP=99-installer   # passwordless sudo for the user, only while installing
@@ -151,7 +170,11 @@ SUDO_TMP=99-installer   # passwordless sudo for the user, only while installing
 log()  { printf '\n==> %s\n' "$*" >>"$LOG"; }
 die()  { log "ERROR: $*"; echo "$*" >"$ERRFILE"; echo "ERROR: $*" >&2; exit 1; }
 warn() { log "WARNING: $*"; echo "$*" >>"$NOTEFILE"; }
-dlg()  { dialog --backtitle "$TITLE" "$@" 3>&1 1>&2 2>&3; }
+dlg()  {
+	local l=()
+	if de_ui; then l=(--yes-label Ja --no-label Nein --ok-label OK --cancel-label Abbrechen); fi
+	dialog --backtitle "$TITLE" "${l[@]}" "$@" 3>&1 1>&2 2>&3
+}
 in_target() { os_chroot "$@" >>"$LOG" 2>&1; }
 # runuser (util-linux with PAM); otherwise su (BusyBox, e.g. UsrsideOS musl without PAM)
 as_user() { if [[ -x $MNT/usr/bin/runuser ]]; then os_chroot runuser -l "$USERNAME" -c "$1"; else os_chroot su -l "$USERNAME" -c "$1"; fi >>"$LOG" 2>&1; }
@@ -190,12 +213,26 @@ online() {
 	return 1
 }
 
+# no network in the interactive installer: offer iwctl and check again
+offer_wifi() {
+	[[ -z $ANSWERS && -t 0 ]] && command -v iwctl >/dev/null || return 1
+	local a
+	while true; do
+		read -rp "$(t 'Kein Internet. Jetzt mit dem WLAN verbinden (iwctl)? [J/n] ' 'No internet. Connect to Wi-Fi now (iwctl)? [Y/n] ')" a || return 1
+		[[ $a != [nN]* ]] || return 1
+		echo "$(t 'In iwctl: station wlan0 connect NAME   (Netze zeigen: station wlan0 get-networks), danach: exit' 'In iwctl: station wlan0 connect NAME   (list networks: station wlan0 get-networks), then: exit')"
+		{ systemctl start iwd || rc-service iwd start || sv up iwd; } >/dev/null 2>&1 || true
+		iwctl || true
+		if online; then return 0; fi
+	done
+}
+
 requirements() {
-	((EUID == 0)) || { echo "Please run as root from the live ISO." >&2; exit 1; }
-	[[ -d /sys/firmware/efi/efivars ]] || { echo "Only UEFI is supported (boot the machine in UEFI mode)." >&2; exit 1; }
+	((EUID == 0)) || { echo "$(t 'Bitte als root vom Live-System starten.' 'Please run as root from the live ISO.')" >&2; exit 1; }
+	[[ -d /sys/firmware/efi/efivars ]] || { echo "$(t 'Nur UEFI wird unterstützt (Rechner im UEFI-Modus starten).' 'Only UEFI is supported (boot the machine in UEFI mode).')" >&2; exit 1; }
 	# network is required, unless the backend can install offline (os_offline, e.g. UsrsideOS from its live medium)
 	if ! online && ! { declare -F os_offline >/dev/null && os_offline; }; then
-		echo "No internet. Connect first (iwctl / wpa_supplicant / net-setup / setup-interfaces)." >&2; exit 1
+		offer_wifi || { echo "$(t 'Kein Internet. Bitte zuerst verbinden' 'No internet. Connect first') (iwctl / wpa_supplicant / net-setup / setup-interfaces)." >&2; exit 1; }
 	fi
 	os_live_tools
 	: >"$LOG"; rm -f "$ERRFILE" "$NOTEFILE" /tmp/usrsideos-no-usrkrnl
@@ -248,11 +285,11 @@ hopd_values() {
 # Gentoo /mnt/cdrom …); mounts below $MNT are ours from an earlier attempt.
 disk_problem() {
 	local d=$1 m
-	[[ -b $d ]] || { echo "$d is not a block device"; return; }
-	[[ $(lsblk -dno TYPE "$d" 2>/dev/null) == disk ]] || { echo "$d is not a whole disk (lsblk TYPE disk)"; return; }
+	[[ -b $d ]] || { echo "$d $(t 'ist kein Blockgerät' 'is not a block device')"; return; }
+	[[ $(lsblk -dno TYPE "$d" 2>/dev/null) == disk ]] || { echo "$d $(t 'ist keine ganze Festplatte' 'is not a whole disk') (lsblk TYPE disk)"; return; }
 	while read -r m; do
 		[[ -z $m || $m == "$MNT" || $m == "$MNT"/* ]] && continue
-		echo "$d is in use (mounted at $m), probably the live medium"; return
+		echo "$d $(t 'wird gerade benutzt (eingehängt unter' 'is in use (mounted at') $m), $(t 'wohl das Live-Medium' 'probably the live medium')"; return
 	done < <(lsblk -nro MOUNTPOINTS "$d" 2>/dev/null)   # swap shows up as [SWAP]
 }
 # disk_problem/fs_problem for the callers: a check that fails itself is a problem, never "fine"
@@ -269,7 +306,7 @@ fs_problem() {
 	case $FS in
 		xfs) return 0 ;;
 		btrfs) ;;
-		*) echo "FS=$FS: only btrfs or xfs"; return ;;
+		*) echo "FS=$FS: $(t 'nur btrfs oder xfs' 'only btrfs or xfs')"; return ;;
 	esac
 	if ! btrfs_flat; then
 		for s in $BTRFS_SUBVOLS; do
@@ -301,7 +338,9 @@ hopd_on() { ((H_STROM || H_AKKULOG || H_LUEFTER || H_EGPU || H_NIRI)); }
 opt_label() {
 	local i
 	for ((i = 0; i < ${#OPTIONS[@]}; i += 4)); do [[ ${OPTIONS[i]} == "$1" ]] && break; done
-	case $1 in browser) echo "${OPTIONS[i+3]} ($BROWSER_NAME)" ;; *) echo "${OPTIONS[i+3]}" ;; esac
+	local lbl=${OPTIONS[i+3]}
+	if de_ui; then lbl=${LABEL_DE[$1]:-$lbl}; fi
+	case $1 in browser) echo "$lbl ($BROWSER_NAME)" ;; *) echo "$lbl" ;; esac
 }
 
 # $1 minimal|desktop, $2 force (menu: overwrite everything) or fill (answers: keep what the file
@@ -342,7 +381,8 @@ st_set() {   # $1 key, $2 0/1 (extra_aur is never switched)
 st_label() {
 	local l
 	case $1 in
-		autologin) echo "autologin + niri" ;; h_niri) echo "hopd niri part" ;; h_egpu) echo "hopd eGPU part" ;; extra_aur) echo "the aur: packages" ;; *) l=$(opt_label "$1"); echo "${l%% (*}" ;;
+		autologin) echo "autologin + niri" ;; h_niri) t "hopd-Teil niri" "hopd niri part"; echo ;; h_egpu) t "hopd-Teil eGPU" "hopd eGPU part"; echo ;;
+		extra_aur) t "die aur:-Pakete" "the aur: packages"; echo ;; *) l=$(opt_label "$1"); echo "${l%% (*}" ;;
 	esac
 }
 # "needs" relations: option requirements, AUR packages -> yay, autologin/hopd niri part -> desktop,
@@ -371,7 +411,7 @@ resolve_options() {
 		k=${OPTIONS[i]}
 		if opt_on "$k" && ! opt_avail "$k"; then
 			SEL[$k]=0
-			[[ -z ${EXPL[$k]:-} ]] || RESOLVED+="$(opt_label "$k"): not available on $OS_NAME"$'\n'
+			[[ -z ${EXPL[$k]:-} ]] || RESOLVED+="$(opt_label "$k"): $(t 'nicht verfügbar auf' 'not available on') $OS_NAME"$'\n'
 		fi
 	done
 	edges=$(st_edges)
@@ -382,11 +422,11 @@ resolve_options() {
 			if ! opt_avail "$r"; then
 				st_set "$k" 0; changed=1
 			elif [[ -n ${EXPL[$r]:-} && ( -n ${EXPL[$k]:-} || $k == extra_aur ) ]]; then
-				[[ $CONFLICT == *"$(st_label "$k") needs"* ]] || CONFLICT+="$(st_label "$k") needs $(st_label "$r"), but $(st_label "$r") is switched off"$'\n'
+				[[ $CONFLICT == *"$(st_label "$k") $(t braucht needs)"* ]] || CONFLICT+="$(st_label "$k") $(t braucht needs) $(st_label "$r"), $(t 'aber' 'but') $(st_label "$r") $(t 'ist ausgeschaltet' 'is switched off')"$'\n'
 			elif [[ -n ${EXPL[$r]:-} ]]; then
-				st_set "$k" 0; changed=1; RESOLVED+="$(st_label "$k") switched off ($(st_label "$r") is off)"$'\n'
+				st_set "$k" 0; changed=1; RESOLVED+="$(st_label "$k") $(t 'ausgeschaltet' 'switched off') ($(st_label "$r") $(t 'ist aus' 'is off'))"$'\n'
 			else
-				st_set "$r" 1; changed=1; RESOLVED+="$(st_label "$r") switched on (needed by $(st_label "$k"))"$'\n'
+				st_set "$r" 1; changed=1; RESOLVED+="$(st_label "$r") $(t 'eingeschaltet (gebraucht von' 'switched on (needed by') $(st_label "$k"))"$'\n'
 			fi
 		done <<<"$edges"
 	done
@@ -395,84 +435,116 @@ resolve_options() {
 }
 
 # ---------------------------------------------------------------- menu entries
+# keyboard and time zone of the live system, where it was set to something else than the ISO default
+detect_settings() {
+	local k z
+	k=$(sed -n 's/^KEYMAP=//p' /etc/vconsole.conf 2>/dev/null | tr -d '"' | head -n1) || k=""
+	[[ -z $k || $k == us ]] || KEYMAP=$k
+	z=$(readlink /etc/localtime 2>/dev/null) || z=""
+	z=${z#*zoneinfo/}
+	[[ $z != */* || $z == Etc/UTC ]] || TIMEZONE=$z
+}
+# the password is typed here and in the new system: use the same layout (console only)
+load_keymap() { loadkeys "$KEYMAP" >/dev/null 2>&1 || true; }
+
 m_disk() {
-	local list=() n s m
+	local list=() n s m d
 	while read -r n s m; do [[ -n $(disk_check "$n") ]] || list+=("$n" "$s ${m:-}"); done < <(lsblk -dpno NAME,SIZE,MODEL -e 7,11)
-	((${#list[@]})) || die "No disk found."
-	DISK=$(dlg --title "Disk" --menu "Choose the target. ALL DATA ON IT WILL BE ERASED.\n\nLayout: 1 GiB EFI + rest $(fs_summary) (menu: Filesystem).\nNo encryption: usrkrnl boots without initramfs." 18 72 8 "${list[@]}") || true
+	((${#list[@]})) || die "$(t 'Keine Festplatte gefunden.' 'No disk found.')"
+	d=$(dlg --title "$(t Festplatte Disk)" --default-item "$DISK" --menu "$(t "Wohin installieren? ALLE DATEN darauf werden gelöscht.\n\nAufteilung: 1 GiB EFI + Rest $(fs_summary).\nKeine Verschlüsselung: usrkrnl startet ohne initramfs." "Choose the target. ALL DATA ON IT WILL BE ERASED.\n\nLayout: 1 GiB EFI + rest $(fs_summary).\nNo encryption: usrkrnl boots without initramfs.")" 18 72 8 "${list[@]}") || return 1
+	DISK=$d
 }
 m_keyboard() {
 	local k
-	k=$(dlg --inputbox "Keyboard layout (e.g. de-latin1, us, es):" 8 60 "$KEYMAP") && KEYMAP=$k
-	k=$(dlg --inputbox "Language (locale, e.g. en_US.UTF-8, de_DE.UTF-8, es_MX.UTF-8):" 8 60 "$LOCALE") && LOCALE=$k
+	k=$(dlg --inputbox "$(t 'Tastaturlayout (z. B. de-latin1, us, es):' 'Keyboard layout (e.g. de-latin1, us, es):')" 8 60 "$KEYMAP") && KEYMAP=$k
+	load_keymap
+	k=$(dlg --inputbox "$(t 'Sprache (z. B. de_DE.UTF-8, en_US.UTF-8, es_MX.UTF-8):' 'Language (locale, e.g. en_US.UTF-8, de_DE.UTF-8, es_MX.UTF-8):')" 8 60 "$LOCALE") && LOCALE=$k
 	true
 }
 m_timezone() {
 	local z
-	z=$(dlg --inputbox "Time zone (e.g. Europe/Berlin, America/Mexico_City):" 8 60 "$TIMEZONE") || return 0
-	[[ -f /usr/share/zoneinfo/$z ]] && TIMEZONE=$z || dlg --msgbox "Unknown time zone: $z" 6 50
+	z=$(dlg --inputbox "$(t 'Zeitzone (z. B. Europe/Berlin, America/Mexico_City):' 'Time zone (e.g. Europe/Berlin, America/Mexico_City):')" 8 60 "$TIMEZONE") || return 0
+	if [[ -f /usr/share/zoneinfo/$z ]]; then TIMEZONE=$z; else dlg --msgbox "$(t 'Unbekannte Zeitzone' 'Unknown time zone'): $z" 6 50; fi
 }
-m_hostname() { local r; r=$(dlg --inputbox "Hostname:" 8 50 "$HOSTNAME_") && [[ $r =~ ^[a-zA-Z0-9-]+$ ]] && HOSTNAME_=$r; true; }
+m_hostname() {
+	local r
+	r=$(dlg --inputbox "$(t 'Rechnername:' 'Hostname:')" 8 50 "$HOSTNAME_") || return 0
+	if [[ $r =~ ^[a-zA-Z0-9-]+$ ]]; then HOSTNAME_=$r; else dlg --msgbox "$(t 'Nur Buchstaben, Ziffern und Bindestrich.' 'Letters, digits and hyphen only.')" 6 50; fi
+}
+# 0 = user set, 1 = cancelled, 2 = invalid input
 m_user() {
 	local n p1 p2
-	n=$(dlg --inputbox "User name (lowercase, no spaces):" 8 50 "$USERNAME") || return 0
-	[[ $n =~ ^[a-z_][a-z0-9_-]*$ ]] || { dlg --msgbox "Invalid name." 6 40; return 0; }
-	p1=$(dlg --insecure --passwordbox "Password for $n (also used for sudo):" 8 50) || return 0
-	p2=$(dlg --insecure --passwordbox "Repeat password:" 8 50) || return 0
-	[[ -n $p1 && $p1 == "$p2" ]] || { dlg --msgbox "Passwords empty or different." 6 40; return 0; }
+	n=$(dlg --title "$(t Benutzer User)" --inputbox "$(t 'Benutzername (Kleinbuchstaben, ohne Leerzeichen):' 'User name (lowercase, no spaces):')" 8 60 "$USERNAME") || return 1
+	[[ $n =~ ^[a-z_][a-z0-9_-]*$ ]] || { dlg --msgbox "$(t 'Ungültiger Name: nur Kleinbuchstaben, Ziffern, _ und -, Beginn mit Buchstabe.' 'Invalid name.')" 8 50; return 2; }
+	p1=$(dlg --insecure --passwordbox "$(t "Passwort für $n (auch für sudo). Tastatur: $KEYMAP" "Password for $n (also used for sudo). Keyboard: $KEYMAP")" 9 60) || return 1
+	p2=$(dlg --insecure --passwordbox "$(t 'Passwort wiederholen:' 'Repeat password:')" 8 60) || return 1
+	[[ -n $p1 && $p1 == "$p2" ]] || { dlg --msgbox "$(t 'Passwort leer oder verschieden.' 'Passwords empty or different.')" 6 45; return 2; }
 	USERNAME=$n PASSWORD=$p1
+}
+# first run: disk, then user; cancel leads to the start menu, nothing is lost
+guided() {
+	local r
+	m_disk || return 0
+	while true; do
+		r=0; m_user || r=$?
+		((r == 2)) || return 0
+	done
 }
 m_autologin() {
 	if ! opt_on desktop; then
-		dlg --yesno "Autologin starts niri, but the niri desktop is not selected.\n\nSwitch the niri desktop on?" 9 64 || { AUTOLOGIN=0 EXPL[autologin]=1; return 0; }
+		dlg --yesno "$(t 'Autologin startet niri, aber der niri-Desktop ist nicht gewählt.\n\nniri-Desktop einschalten?' 'Autologin starts niri, but the niri desktop is not selected.\n\nSwitch the niri desktop on?')" 9 64 || { AUTOLOGIN=0 EXPL[autologin]=1; return 0; }
 		SEL[desktop]=1 EXPL[desktop]=1
 	fi
-	if dlg --yesno "Log in automatically on tty1 and start niri?\n\n(The UsrsideOS way: power on → desktop. Locking is done by swaylock if installed.)" 10 64
+	if dlg --yesno "$(t 'Auf tty1 automatisch anmelden und niri starten?\n\n(Einschalten → Desktop. Sperren übernimmt swaylock, falls installiert.)' 'Log in automatically on tty1 and start niri?\n\n(The UsrsideOS way: power on → desktop. Locking is done by swaylock if installed.)')" 10 64
 	then AUTOLOGIN=1; else AUTOLOGIN=0; fi
 	EXPL[autologin]=1
 }
 m_fs() {
-	local f s c
-	f=$(dlg --title "Filesystem" --default-item "$FS" --menu "Root filesystem (the EFI partition is always vfat):" 11 64 2 \
-		btrfs "subvolumes, compression, snapshots" \
-		xfs   "simple and fast, no subvolumes") || return 0
+	local f
+	f=$(dlg --title "$(t Dateisystem Filesystem)" --default-item "$FS" --menu "$(t 'Dateisystem der Systempartition (EFI ist immer vfat):' 'Root filesystem (the EFI partition is always vfat):')" 11 64 2 \
+		btrfs "$(t 'Subvolumes, Kompression, Schnappschüsse' 'subvolumes, compression, snapshots')" \
+		xfs   "$(t 'einfach und schnell, keine Subvolumes' 'simple and fast, no subvolumes')") || return 0
 	FS=$f
-	[[ $FS == btrfs ]] || return 0
-	s=$(dlg --title "btrfs subvolumes" --checklist "Root is always @. Extra subvolumes (none selected = only @).\nChoose \"flat\" for no subvolumes at all." 15 66 5 \
+}
+m_btrfs() {
+	local s c
+	s=$(dlg --title "btrfs Subvolumes" --checklist "$(t 'Die Wurzel ist immer @. Zusätzliche Subvolumes (keine = nur @).\n"flat" = gar keine Subvolumes.' 'Root is always @. Extra subvolumes (none selected = only @).\nChoose "flat" for no subvolumes at all.')" 15 66 5 \
 		@home      /home        "$( [[ " $BTRFS_SUBVOLS " == *" @home "* ]] && echo on || echo off)" \
 		@var_log   /var/log     "$( [[ " $BTRFS_SUBVOLS " == *" @var_log "* ]] && echo on || echo off)" \
 		@cache     /var/cache   "$( [[ " $BTRFS_SUBVOLS " == *" @cache "* ]] && echo on || echo off)" \
 		@snapshots /.snapshots  "$( [[ " $BTRFS_SUBVOLS " == *" @snapshots "* ]] && echo on || echo off)" \
-		flat       "no subvolumes" "$(btrfs_flat && echo on || echo off)") || return 0
+		flat       "$(t 'keine Subvolumes' 'no subvolumes')" "$(btrfs_flat && echo on || echo off)") || return 0
 	s=$(echo $s | tr -d '"')
 	if [[ " $s " == *" flat "* ]]; then BTRFS_SUBVOLS=flat; else BTRFS_SUBVOLS=$s; fi
-	c=$(dlg --title "btrfs compression" --default-item "$BTRFS_COMPRESS" --menu "Compression (noatime is always set, discard=async on SSDs):" 13 64 5 \
-		zstd:1 "fast, good ratio (default)" zstd:3 "better ratio, a bit slower" \
-		zstd:9 "strong, slow writes" lzo "fastest, weaker" none "no compression") || return 0
+	c=$(dlg --title "btrfs $(t Kompression compression)" --default-item "$BTRFS_COMPRESS" --menu "$(t 'Kompression (noatime ist immer an, discard=async auf SSDs):' 'Compression (noatime is always set, discard=async on SSDs):')" 13 64 5 \
+		zstd:1 "$(t 'schnell, gutes Verhältnis (Vorgabe)' 'fast, good ratio (default)')" zstd:3 "$(t 'kleiner, etwas langsamer' 'better ratio, a bit slower')" \
+		zstd:9 "$(t 'stark, langsames Schreiben' 'strong, slow writes')" lzo "$(t 'am schnellsten, schwächer' 'fastest, weaker')" none "$(t 'keine' 'no compression')") || return 0
 	BTRFS_COMPRESS=$c
 }
-m_kernel() {
-	local a
-	if dlg --yesno "Build usrkrnl for this machine? (recommended)\n\nMinimized to the hardware, BORE, clang ThinLTO, no initramfs.\nTakes 10–40 minutes depending on the CPU. The $OS_NAME kernel from the installation stays\nas a frozen emergency backup entry; updates no longer touch it." 12 70
+m_usrkrnl() {
+	if dlg --yesno "$(t "usrkrnl für diesen Rechner bauen? (empfohlen)\n\nAuf die Hardware zugeschnitten, BORE, clang ThinLTO, ohne initramfs.\nDauert je nach Prozessor 10–40 Minuten. Der $OS_NAME-Kernel bleibt\nals eingefrorener Notfalleintrag; Updates fassen ihn nicht an." "Build usrkrnl for this machine? (recommended)\n\nMinimized to the hardware, BORE, clang ThinLTO, no initramfs.\nTakes 10–40 minutes depending on the CPU. The $OS_NAME kernel from the installation stays\nas a frozen emergency backup entry; updates no longer touch it.")" 12 70
 	then USRKRNL=1; else USRKRNL=0; fi
-	a=$(dlg --inputbox "Extra kernel parameters (root= is set by the installer):" 8 70 "$KERNEL_ARGS") && KERNEL_ARGS=$a
+}
+m_kargs() {
+	local a
+	a=$(dlg --inputbox "$(t 'Zusätzliche Kernelparameter (root= setzt das Installationsprogramm):' 'Extra kernel parameters (root= is set by the installer):')" 8 72 "$KERNEL_ARGS") && KERNEL_ARGS=$a
 	true
 }
 m_profile() {
 	local p
-	p=$(dlg --title "Profile" --default-item "${PROFILE:-minimal}" --menu "Start from a profile; every single option can be changed afterwards (Packages, Autologin, hopd, usrkrnl)." 12 76 2 \
-		minimal "Minimal: text login, network, nothing else (like archinstall minimal)" \
-		desktop "UsrsideOS desktop: niri, PulseAudio, waybar, rofi, tools, browser …") || return 0
+	p=$(dlg --title "$(t Profil Profile)" --default-item "${PROFILE:-desktop}" --menu "$(t 'Ausgangspunkt; danach lässt sich jede Option einzeln ändern (Programme, Autologin, hopd, usrkrnl).' 'Start from a profile; every single option can be changed afterwards (Packages, Autologin, hopd, usrkrnl).')" 12 76 2 \
+		minimal "$(t 'Minimal: Textanmeldung, Netzwerk, sonst nichts' 'Minimal: text login, network, nothing else (like archinstall minimal)')" \
+		desktop "$(t 'UsrsideOS-Desktop: niri, PulseAudio, waybar, rofi, Werkzeuge, Browser …' 'UsrsideOS desktop: niri, PulseAudio, waybar, rofi, tools, browser …')") || return 0
 	apply_profile "$p" force
 }
 m_packages() {
-	local sel i k v list=() free
+	local sel i k v list=() free p
 	for ((i = 0; i < ${#OPTIONS[@]}; i += 4)); do
 		k=${OPTIONS[i]}
 		opt_avail "$k" || continue
-		list+=("$k" "$(opt_label "$k")$([[ ${OPTIONS[i+2]} == hw ]] && hw_present "$k" && echo " [detected]")" "$(on_off "${SEL[$k]:-0}")")
+		list+=("$k" "$(opt_label "$k")$([[ ${OPTIONS[i+2]} == hw ]] && hw_present "$k" && t ' [erkannt]' ' [detected]')" "$(on_off "${SEL[$k]:-0}")")
 	done
-	sel=$(dlg --separate-output --title "Packages" --checklist "Space = on/off. Needed parts are switched on automatically. Anything else can be installed later." 24 86 17 "${list[@]}") || return 0
+	sel=$(dlg --separate-output --title "$(t Programme Packages)" --checklist "$(t 'Leertaste = an/aus. Nötiges wird mit eingeschaltet. Alles andere geht auch später.' 'Space = on/off. Needed parts are switched on automatically. Anything else can be installed later.')" 24 90 17 "${list[@]}") || return 0
 	for ((i = 0; i < ${#OPTIONS[@]}; i += 4)); do
 		k=${OPTIONS[i]}
 		opt_avail "$k" || continue
@@ -480,44 +552,47 @@ m_packages() {
 		[[ $v == "${SEL[$k]:-0}" ]] || EXPL[$k]=1   # changed here = chosen explicitly
 		SEL[$k]=$v
 	done
-	free=$(dlg --inputbox "More packages (space separated; $FREE_HINT):" 9 78 "$(printf '%s ' "${EXTRA_REPO[@]}" "${EXTRA_AUR[@]/#/aur:}")") || free=""
+	free=$(dlg --inputbox "$(t 'Weitere Pakete (durch Leerzeichen getrennt' 'More packages (space separated'); $FREE_HINT):" 9 78 "$(printf '%s ' "${EXTRA_REPO[@]}" "${EXTRA_AUR[@]/#/aur:}")") || free=""
 	EXTRA_REPO=() EXTRA_AUR=()
 	for p in $free; do
 		if [[ $p == aur:* ]]; then
-			if ((OS_AUR)); then EXTRA_AUR+=("${p#aur:}"); else dlg --msgbox "AUR packages only work on Arch and UsrsideOS: $p skipped." 6 60; fi
+			if ((OS_AUR)); then EXTRA_AUR+=("${p#aur:}"); else dlg --msgbox "$(t "AUR-Pakete gehen nur unter Arch und UsrsideOS: $p übersprungen." "AUR packages only work on Arch and UsrsideOS: $p skipped.")" 6 60; fi
 		else EXTRA_REPO+=("$p"); fi
 	done
 	resolve_options
-	[[ -z $RESOLVED$CONFLICT ]] || dlg --title "Selection" --msgbox "${CONFLICT:+Contradiction, please change:\n$CONFLICT\n\n}$RESOLVED" 16 84
+	[[ -z $RESOLVED$CONFLICT ]] || dlg --title "$(t Auswahl Selection)" --msgbox "${CONFLICT:+$(t 'Widerspruch, bitte ändern' 'Contradiction, please change'):\n$CONFLICT\n\n}$RESOLVED" 16 84
 }
 m_hopd() {
-	local sel list=() vals
-	has_battery || dlg --msgbox "No battery found: power profiles and the battery log are mainly meant for laptops." 7 64
-	list+=(strom "AC/battery profiles (power limits, brightness, power saving)" $( ((H_STROM)) && echo on || echo off))
-	list+=(akkulog "Log battery drain (akku-log report)" $( ((H_AKKULOG)) && echo on || echo off))
-	is_tuxedo_gen9 && list+=(luefter "Fan curves TUXEDO InfinityBook Pro Gen9" $( ((H_LUEFTER)) && echo on || echo off))
-	has_thunderbolt && list+=(egpu "Wake Thunderbolt eGPU + log disconnects" $( ((H_EGPU)) && echo on || echo off))
+	local sel list=() v p
+	has_battery || dlg --msgbox "$(t 'Kein Akku gefunden: Stromprofile und Akkuprotokoll sind vor allem für Laptops.' 'No battery found: power profiles and the battery log are mainly meant for laptops.')" 7 64
+	list+=(strom "$(t 'Profile für Netz/Akku (Leistungsgrenzen, Helligkeit, Sparen)' 'AC/battery profiles (power limits, brightness, power saving)')" $( ((H_STROM)) && echo on || echo off))
+	list+=(akkulog "$(t 'Akkuverbrauch protokollieren (akku-log)' 'Log battery drain (akku-log report)')" $( ((H_AKKULOG)) && echo on || echo off))
+	is_tuxedo_gen9 && list+=(luefter "$(t 'Lüfterkurven TUXEDO InfinityBook Pro Gen9' 'Fan curves TUXEDO InfinityBook Pro Gen9')" $( ((H_LUEFTER)) && echo on || echo off))
+	has_thunderbolt && list+=(egpu "$(t 'Thunderbolt-eGPU wecken + Abbrüche protokollieren' 'Wake Thunderbolt eGPU + log disconnects')" $( ((H_EGPU)) && echo on || echo off))
 	if opt_on desktop; then
-		list+=(niri "niri session: lid, refresh rate, waybar, locking (needs waybar, lock screen)" $( ((H_NIRI)) && echo on || echo off))
+		list+=(niri "$(t 'niri: Deckel, Bildwiederholrate, waybar, Sperren (braucht waybar, Sperrbildschirm)' 'niri session: lid, refresh rate, waybar, locking (needs waybar, lock screen)')" $( ((H_NIRI)) && echo on || echo off))
 	else H_NIRI=0; fi
-	sel=$(dlg --separate-output --title "hopd – parts" --checklist "hopd is a small daemon (C) for power, fans and eGPU. Only the selected parts are compiled in." 18 90 6 "${list[@]}") || return 0
-	for t in strom akkulog luefter egpu niri; do
-		v=0; grep -qx "$t" <<<"$sel" && v=1
-		case $t in strom) H_STROM=$v ;; akkulog) H_AKKULOG=$v ;; luefter) H_LUEFTER=$v ;; egpu) H_EGPU=$v ;; niri) H_NIRI=$v ;; esac
+	sel=$(dlg --separate-output --title "hopd – $(t Teile parts)" --checklist "$(t 'hopd ist ein kleiner Dienst (C) für Strom, Lüfter und eGPU. Nur Gewähltes wird eingebaut.' 'hopd is a small daemon (C) for power, fans and eGPU. Only the selected parts are compiled in.')" 18 90 6 "${list[@]}") || return 0
+	for p in strom akkulog luefter egpu niri; do
+		v=0; grep -qx "$p" <<<"$sel" && v=1
+		case $p in strom) H_STROM=$v ;; akkulog) H_AKKULOG=$v ;; luefter) H_LUEFTER=$v ;; egpu) H_EGPU=$v ;; niri) H_NIRI=$v ;; esac
 	done
 	opt_on desktop && EXPL[h_niri]=1
 	has_thunderbolt && EXPL[h_egpu]=1
-	((H_STROM || H_NIRI)) || return 0
-	vals=$(dlg --title "hopd – values" --form "Power in watts (Intel only, RAPL). Brightness -1 = leave alone.\nMode e.g. 2560x1600@60, empty = leave alone. Panel: niri name of the built-in screen." 20 78 9 \
-		"Long-term power on AC (PL1)"  1 1 "$H_PL1_AC" 1 34 6 4 \
-		"Peak power on AC (PL2)"       2 1 "$H_PL2_AC" 2 34 6 4 \
-		"Long-term power on bat (PL1)" 3 1 "$H_PL1_BAT" 3 34 6 4 \
-		"Peak power on battery (PL2)"  4 1 "$H_PL2_BAT" 4 34 6 4 \
-		"Brightness on battery in %"   5 1 "$H_BRIGHT_BAT" 5 34 6 4 \
-		"Panel (niri output)"          6 1 "$H_PANEL" 6 34 16 16 \
-		"Mode on AC"                   7 1 "$H_MODE_AC" 7 34 20 24 \
-		"Mode on battery"              8 1 "$H_MODE_BAT" 8 34 20 24 \
-		"E-cores only on battery (0/1)" 9 1 "$H_ECORES" 9 34 3 1) || return 0
+	return 0
+}
+m_hopd_values() {
+	local vals w
+	vals=$(dlg --title "hopd – $(t Werte values)" --form "$(t 'Leistung in Watt (nur Intel, RAPL). Helligkeit -1 = nicht anfassen.\nModus z. B. 2560x1600@60, leer = nicht anfassen. Panel: niri-Name des eingebauten Bildschirms.' 'Power in watts (Intel only, RAPL). Brightness -1 = leave alone.\nMode e.g. 2560x1600@60, empty = leave alone. Panel: niri name of the built-in screen.')" 20 78 9 \
+		"$(t 'Dauerleistung am Netz (PL1)' 'Long-term power on AC (PL1)')"  1 1 "$H_PL1_AC" 1 34 6 4 \
+		"$(t 'Spitzenleistung am Netz (PL2)' 'Peak power on AC (PL2)')"       2 1 "$H_PL2_AC" 2 34 6 4 \
+		"$(t 'Dauerleistung im Akku (PL1)' 'Long-term power on bat (PL1)')" 3 1 "$H_PL1_BAT" 3 34 6 4 \
+		"$(t 'Spitzenleistung im Akku (PL2)' 'Peak power on battery (PL2)')"  4 1 "$H_PL2_BAT" 4 34 6 4 \
+		"$(t 'Helligkeit im Akkubetrieb in %' 'Brightness on battery in %')"   5 1 "$H_BRIGHT_BAT" 5 34 6 4 \
+		"$(t 'Panel (niri-Ausgang)' 'Panel (niri output)')"          6 1 "$H_PANEL" 6 34 16 16 \
+		"$(t 'Modus am Netz' 'Mode on AC')"                   7 1 "$H_MODE_AC" 7 34 20 24 \
+		"$(t 'Modus im Akkubetrieb' 'Mode on battery')"              8 1 "$H_MODE_BAT" 8 34 20 24 \
+		"$(t 'Im Akku nur E-Kerne (0/1)' 'E-cores only on battery (0/1)')" 9 1 "$H_ECORES" 9 34 3 1) || return 0
 	mapfile -t w <<<"$vals"
 	H_PL1_AC=${w[0]//[^0-9]/} H_PL2_AC=${w[1]//[^0-9]/} H_PL1_BAT=${w[2]//[^0-9]/} H_PL2_BAT=${w[3]//[^0-9-]/}
 	H_BRIGHT_BAT=${w[4]//[^0-9-]/} H_PANEL=${w[5]//[^A-Za-z0-9-]/} H_MODE_AC=${w[6]//[^0-9x@.]/} H_MODE_BAT=${w[7]//[^0-9x@.]/} H_ECORES=${w[8]//[^01]/}
@@ -526,47 +601,77 @@ m_hopd() {
 }
 
 on_off() { (($1)) && echo on || echo off; }
-main_menu() {
-	local choice hparts n k extra
+hopd_list() {
+	local p v out=""
+	for p in STROM AKKULOG LUEFTER EGPU NIRI; do v=H_$p; ((${!v})) && out+="${p,,} "; done
+	echo "${out:-$(t aus off)}"
+}
+# everything that is not on the start screen
+m_expert() {
+	local c list
 	while true; do
-		hparts=""
-		for t in STROM AKKULOG LUEFTER EGPU NIRI; do v=H_$t; ((${!v})) && hparts+="${t,,} "; done
+		list=()
+		if ((H_STROM || H_NIRI)); then list+=(H "$(t 'hopd-Werte (Watt, Helligkeit, Bildschirmmodi)' 'hopd values (watts, brightness, screen modes)')"); fi
+		list+=(K "$(t 'Kernelparameter' 'Kernel parameters'): $KERNEL_ARGS")
+		if [[ $FS == btrfs ]]; then list+=(S "btrfs: $(fs_summary)"); fi
+		c=$(dlg --title "$(t Erweitert Advanced)" --cancel-label "$(t Zurück Back)" --menu "$(t 'Die Vorgaben passen in der Regel.' 'The defaults usually fit.')" 13 72 4 "${list[@]}") || return 0
+		case $c in H) m_hopd_values ;; K) m_kargs ;; S) m_btrfs ;; esac
+	done
+}
+m_customize() {
+	local c=P n k extra
+	while true; do
 		n=0; for k in "${!SEL[@]}"; do ((SEL[$k])) && n=$((n + 1)); done
 		extra=(); if declare -F os_menu >/dev/null; then extra=(O "$(os_menu_label)"); fi
-		choice=$(dlg --title "$TITLE" --cancel-label "Cancel" --menu "Base system: $OS_NAME. Set the options, then Install." 24 76 13 \
-			P "Profile:          $PROFILE" \
-			1 "Disk:             ${DISK:-(choose)}" \
-			F "Filesystem:       $(fs_summary)" \
-			2 "Keyboard/locale:  $KEYMAP, $LOCALE" \
-			3 "Time zone:        $TIMEZONE" \
-			4 "Hostname:         $HOSTNAME_" \
-			5 "User:             ${USERNAME:-(create)}" \
-			6 "Autologin + niri: $(on_off "$AUTOLOGIN")" \
-			7 "hopd:             ${hparts:-off}" \
-			8 "Packages:         $n selected$(opt_on desktop && echo ", niri desktop")" \
-			9 "Build usrkrnl:    $(on_off "$USRKRNL")" \
+		c=$(dlg --title "$(t Anpassen Customize)" --default-item "$c" --cancel-label "$(t Zurück Back)" --menu "$(t 'Alles Weitere. Die Vorgaben passen in der Regel.' 'Everything else. The defaults usually fit.')" 22 76 12 \
+			P "$(t 'Profil' 'Profile'):          $PROFILE" \
+			F "$(t 'Dateisystem' 'Filesystem'):     $FS" \
+			K "$(t 'Tastatur/Sprache' 'Keyboard/locale'): $KEYMAP, $LOCALE" \
+			Z "$(t 'Zeitzone' 'Time zone'):        $TIMEZONE" \
+			H "$(t 'Rechnername' 'Hostname'):     $HOSTNAME_" \
+			A "Autologin + niri: $(yn "$AUTOLOGIN")" \
+			D "hopd:             $(hopd_list)" \
+			M "$(t 'Programme' 'Packages'):       $n $(t gewählt selected)$(opt_on desktop && echo ", niri")" \
+			U "$(t 'usrkrnl bauen' 'Build usrkrnl'):    $(yn "$USRKRNL")" \
 			"${extra[@]}" \
-			I "Install" \
-			Q "Cancel") || exit 0
-		case $choice in
-			P) m_profile ;; 1) m_disk ;; F) m_fs ;; 2) m_keyboard ;; 3) m_timezone ;; 4) m_hostname ;; 5) m_user ;;
-			6) m_autologin ;; 7) m_hopd ;; 8) m_extras ;; 9) m_kernel ;; O) os_menu ;;
+			E "$(t 'Erweitert …' 'Advanced …')") || return 0
+		case $c in
+			P) m_profile ;; F) m_fs ;; K) m_keyboard ;; Z) m_timezone ;; H) m_hostname ;;
+			A) m_autologin ;; D) m_hopd ;; M) m_packages ;; U) m_usrkrnl ;; O) os_menu ;; E) m_expert ;;
+		esac
+	done
+}
+main_menu() {
+	local c def r
+	while true; do
+		def=I
+		[[ -n $USERNAME ]] || def=B
+		[[ -n $DISK ]] || def=D
+		c=$(dlg --title "$(t 'Installieren' 'Install')" --default-item "$def" --cancel-label "$(t Abbrechen Cancel)" --menu "$(t "UsrsideOS auf Basis von $OS_NAME, Profil $PROFILE.\nTastatur $KEYMAP, Zeitzone $TIMEZONE, $(fs_summary)." "UsrsideOS on $OS_NAME, profile $PROFILE.\nKeyboard $KEYMAP, time zone $TIMEZONE, $(fs_summary).")" 14 76 4 \
+			I "$(t 'Installieren' 'Install')" \
+			D "$(t Festplatte Disk):  ${DISK:-$(t '(wählen)' '(choose)')}" \
+			B "$(t Benutzer User):    ${USERNAME:-$(t '(anlegen)' '(create)')}" \
+			A "$(t 'Anpassen …' 'Customize …')") || exit 0
+		case $c in
 			I) ready && return 0 ;;
-			Q) exit 0 ;;
+			D) m_disk || true ;;
+			B) r=0; m_user || r=$? ;;
+			A) m_customize ;;
 		esac
 	done
 }
 ready() {
-	[[ -n $DISK ]] || { dlg --msgbox "Choose a disk first." 6 40; return 1; }
-	local p; p=$(disk_check "$DISK")
-	[[ -z $p ]] || { dlg --msgbox "Cannot use this disk:\n$p" 8 64; return 1; }
+	[[ -n $DISK ]] || { dlg --msgbox "$(t 'Zuerst eine Festplatte wählen.' 'Choose a disk first.')" 6 45; return 1; }
+	local p size; p=$(disk_check "$DISK")
+	[[ -z $p ]] || { dlg --msgbox "$(t 'Diese Festplatte geht nicht' 'Cannot use this disk'):\n$p" 8 64; return 1; }
 	p=$(fs_check)
-	[[ -z $p ]] || { dlg --msgbox "Filesystem settings:\n$p" 8 64; return 1; }
-	[[ -n $USERNAME ]] || { dlg --msgbox "Create a user first." 6 40; return 1; }
+	[[ -z $p ]] || { dlg --msgbox "$(t 'Dateisystem-Einstellungen' 'Filesystem settings'):\n$p" 8 64; return 1; }
+	[[ -n $USERNAME ]] || { dlg --msgbox "$(t 'Zuerst einen Benutzer anlegen.' 'Create a user first.')" 6 45; return 1; }
 	resolve_options
-	[[ -z $CONFLICT ]] || { dlg --title "Selection" --msgbox "Contradiction, please change:\n$CONFLICT" 12 84; return 1; }
-	[[ -z $RESOLVED ]] || dlg --title "Selection" --msgbox "$RESOLVED" 16 84
-	dlg --defaultno --yesno "Install $OS_NAME + UsrsideOS now?\n\n$DISK will be ERASED COMPLETELY." 9 54
+	[[ -z $CONFLICT ]] || { dlg --title "$(t Auswahl Selection)" --msgbox "$(t 'Widerspruch, bitte ändern' 'Contradiction, please change'):\n$CONFLICT" 12 84; return 1; }
+	[[ -z $RESOLVED ]] || dlg --title "$(t Auswahl Selection)" --msgbox "$RESOLVED" 16 84
+	size=$(lsblk -dno SIZE,MODEL "$DISK" | tr -s ' ')
+	dlg --defaultno --yesno "$(t "UsrsideOS ($OS_NAME), Profil $PROFILE\nBenutzer $USERNAME auf $HOSTNAME_, usrkrnl: $(yn "$USRKRNL")\n\nACHTUNG: $DISK ($size) wird KOMPLETT GELÖSCHT.\n\nJetzt installieren?" "UsrsideOS ($OS_NAME), profile $PROFILE\nUser $USERNAME on $HOSTNAME_, usrkrnl: $(yn "$USRKRNL")\n\nWARNING: $DISK ($size) will be ERASED COMPLETELY.\n\nInstall now?")" 12 70
 }
 
 # ---------------------------------------------------------------- installation
@@ -966,28 +1071,28 @@ install_all() {
 		trap 'echo "Unexpected error in line $LINENO: $BASH_COMMAND" >"$ERRFILE"' ERR
 		# never leave passwordless sudo in the target, also when the installation aborts
 		trap 'rm -f "$MNT/etc/sudoers.d/$SUDO_TMP"' EXIT
-		step 5 "Preparing the disk …";       partition
-		step 15 "Installing $OS_NAME …";      packages
-		step 45 "Setting up the system …";   base_system
-		step 50 "Setting up niri …";         desktop
-		step 55 "Community packages …";      os_community
-		step 70 "Building hopd …";           build_hopd
-		step 75 "Boot entries, usrkrnl (10–40 min) …"; kernel
-		step 98 "Cleaning up …";             cleanup
-		step 100 "Done."
+		step 5 "$(t "Festplatte vorbereiten …" "Preparing the disk …")";       partition
+		step 15 "$(t "$OS_NAME installieren …" "Installing $OS_NAME …")";      packages
+		step 45 "$(t "System einrichten …" "Setting up the system …")";   base_system
+		step 50 "$(t "niri einrichten …" "Setting up niri …")";         desktop
+		step 55 "$(t "Zusatzpakete …" "Community packages …")";      os_community
+		step 70 "$(t "hopd bauen …" "Building hopd …")";           build_hopd
+		step 75 "$(t "Starteinträge, usrkrnl (10–40 min) …" "Boot entries, usrkrnl (10–40 min) …")"; kernel
+		step 98 "$(t "Aufräumen …" "Cleaning up …")";             cleanup
+		step 100 "$(t Fertig. Done.)"
 	)
 }
 
 finish_msg() {
-	local m="UsrsideOS ($OS_NAME) is installed.\n\nRemove the USB stick and reboot."
-	opt_on desktop || m+="\n\nNo desktop selected: after the reboot you get a text login. Wi-Fi: iwctl, wired network works by itself.\nLater: install niri etc. with the package manager, or reinstall with the desktop profile."
+	local m="UsrsideOS ($OS_NAME) $(t 'ist installiert.\n\nUSB-Stick abziehen und neu starten.' 'is installed.\n\nRemove the USB stick and reboot.')"
+	opt_on desktop || m+="\n\n$(t 'Kein Desktop gewählt: Nach dem Neustart kommt eine Textanmeldung. WLAN: iwctl, Kabelnetz geht von selbst.\nSpäter: niri usw. mit der Paketverwaltung installieren oder mit dem Profil desktop neu installieren.' 'No desktop selected: after the reboot you get a text login. Wi-Fi: iwctl, wired network works by itself.\nLater: install niri etc. with the package manager, or reinstall with the desktop profile.')"
 	if [[ -e /tmp/usrsideos-no-usrkrnl ]]; then
-		m+="\n\nWARNING: usrkrnl could not be built – the $OS_NAME kernel is used.\nReason: $(cat /tmp/usrsideos-no-usrkrnl)\nDetails: /var/log/usrsideos-install.log and ~/.local/src/usrkrnl/linux-*/.usrkrnl/build.log\nTry again later: ~/usrsideos/usrkrnl/setup"
+		m+="\n\n$(t 'WARNUNG: usrkrnl ließ sich nicht bauen – es läuft der Kernel von' 'WARNING: usrkrnl could not be built – the kernel used is from') $OS_NAME.\n$(t Grund Reason): $(cat /tmp/usrsideos-no-usrkrnl)\nDetails: /var/log/usrsideos-install.log, ~/.local/src/usrkrnl/linux-*/.usrkrnl/build.log\n$(t 'Später erneut' 'Try again later'): ~/usrsideos/usrkrnl/setup"
 	elif ((USRKRNL)); then
-		m+="\nThe first boot uses usrkrnl; if it works, usrkrnl becomes the default.\nOtherwise the next boot uses the $OS_NAME kernel.\nThe $OS_NAME kernel stays a frozen emergency backup (no updates)."
+		m+="\n$(t 'Der erste Start nutzt usrkrnl; läuft er, wird usrkrnl Standard, sonst nimmt der nächste Start den Kernel von' 'The first boot uses usrkrnl; if it works, usrkrnl becomes the default, otherwise the next boot uses the kernel of') $OS_NAME.\n$(t 'Dieser bleibt als eingefrorene Notfallsicherung (keine Updates).' 'That one stays a frozen emergency backup (no updates).')"
 	fi
 	if [[ -s $NOTEFILE ]]; then
-		m+="\n\nNote:"
+		m+="\n\n$(t Hinweis Note):"
 		while IFS= read -r l; do m+="\n- $l"; done <"$NOTEFILE"
 		m+="\nDetails: /var/log/usrsideos-install.log"
 	fi
@@ -995,6 +1100,13 @@ finish_msg() {
 }
 
 if ((PRINT)); then set -o pipefail; print_packages; exit; fi
+if [[ -z $ANSWERS ]]; then
+	detect_settings
+	if de_ui; then
+		[[ $(locale charmap 2>/dev/null) == UTF-8 ]] || export LC_ALL=C.UTF-8
+		TITLE="UsrsideOS-Installation ($OS_NAME)"
+	fi
+fi
 requirements
 hopd_values
 # backends without a green VM test yet; remove an ID here once its test has passed
@@ -1002,7 +1114,7 @@ case $OS in
 	gentoo|alpine|usrside)
 		log "NOTE: the $OS_NAME backend is experimental and untested"
 		if [[ -z $ANSWERS ]]; then
-			dlg --title "Experimental" --defaultno --yesno "The $OS_NAME backend is experimental and untested.\n\nThe installation may fail or leave an unbootable system. Only the Arch and Void backends have been fully tested so far.\n\nContinue anyway?" 12 70 || exit 0
+			dlg --title "$(t Experimentell Experimental)" --defaultno --yesno "$(t "Die Unterstützung für $OS_NAME ist experimentell und ungetestet.\n\nDie Installation kann scheitern oder ein nicht startendes System hinterlassen. Bisher sind nur Arch und Void vollständig getestet.\n\nTrotzdem weiter?" "The $OS_NAME backend is experimental and untested.\n\nThe installation may fail or leave an unbootable system. Only the Arch and Void backends have been fully tested so far.\n\nContinue anyway?")" 12 70 || exit 0
 		fi ;;
 esac
 if [[ -n $ANSWERS ]]; then
@@ -1039,14 +1151,16 @@ if [[ -n $ANSWERS ]]; then
 	finish_msg
 	exit 0
 fi
-apply_profile minimal force
+apply_profile desktop force
+load_keymap
+guided
 main_menu
 if declare -F os_prepare >/dev/null; then os_prepare || exit 1; fi
 set +e
-install_all | dialog --backtitle "$TITLE" --title "Installation" --gauge "Here we go …" 9 70 0
+install_all | dialog --backtitle "$TITLE" --title "Installation" --gauge "$(t 'Los geht’s …' 'Here we go …')" 9 70 0
 st=${PIPESTATUS[0]}
 set -e
 if [[ $st != 0 ]]; then
-	dlg --title "Error" --msgbox "Installation aborted:\n$(cat "$ERRFILE" 2>/dev/null)\n\nLog: $LOG" 12 70; exit 1
+	dlg --title "$(t Fehler Error)" --msgbox "$(t 'Installation abgebrochen' 'Installation aborted'):\n$(cat "$ERRFILE" 2>/dev/null)\n\nLog: $LOG" 12 70; exit 1
 fi
 dlg --msgbox "$(finish_msg)" 20 76
