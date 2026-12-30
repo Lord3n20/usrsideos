@@ -33,6 +33,7 @@ Set disk, user etc. in the menu, then **Install**. The disk is erased completely
 | hopd | only the selected parts are compiled in; values (watts, brightness, panel) are asked for |
 | Packages | every option on its own (see the table below), plus your own packages (Arch: prefix `aur:` = AUR) |
 | Filesystem | btrfs (subvolumes, compression) or XFS, see [Filesystem](#filesystem) |
+| Encryption (Arch only) | root partition on LUKS2, off by default; the passphrase is asked at every boot with the chosen keyboard layout. The EFI partition (kernel, initramfs) stays readable. TRIM is not passed through LUKS |
 | Build usrkrnl | kernel with only this machine's drivers, BORE, clang ThinLTO, no initramfs on a plain root partition (10–40 min) |
 
 | | Arch | Void | Gentoo | Alpine |
@@ -57,7 +58,8 @@ presets the rest; single options override it with their key in capitals and `0`/
 
 Every installation saves its settings, without the password, to `~/usrsideos/answers.conf` and
 `/var/log/usrsideos-answers.conf`. `install --answers` with such a file repeats it and asks for the
-password; check `DISK` first.
+password; check `DISK` first. `LUKS=1` encrypts the root partition (Arch only); the passphrase is `LUKS_PASSWORD`,
+or it is asked on the terminal. It is never saved.
 
 ## Default selection
 
@@ -207,7 +209,8 @@ modules of the current system are carried over, so the kernel in `/boot` still f
   unless another system or bootloader already uses that path. The distribution kernel needs its
   entry (initramfs + command line). Without usrkrnl, recreate it from the live USB stick:
   `efibootmgr -c -d /dev/DISK -p 1 -L "UsrsideOS" -l '\vmlinuz-NAME' -u "root=PARTUUID=… rw initrd=\initramfs-NAME.img"`
-  (the old command line: `cat /proc/cmdline` on the running system).
+  (the old command line: `cat /proc/cmdline` on the running system). With an encrypted root it is
+  `rd.luks.name=LUKS-UUID=cryptroot root=/dev/mapper/cryptroot rw …` instead of `root=PARTUUID=…`.
 - New hardware later? Plug the device in, use it, then run `~/usrsideos/usrkrnl/setup`.
 - Kernel update: with rcyay part of `rcyay -Syu` (`rcyay --kernel update`), otherwise
   `git -C ~/usrsideos pull && ~/usrsideos/usrkrnl/setup`.
@@ -274,5 +277,5 @@ system is initialised by the installer. No Flatpak/Snap.
 
 ## Limits
 
-- x86_64 with UEFI only. Void: glibc only. Gentoo: OpenRC only. Alpine: Wi-Fi of the live ISO (wpa_supplicant) is not taken over, use `iwctl` after the reboot. The installer does not set up disk encryption (usrkrnl itself works on an existing LUKS root, see [usrkrnl/README.md](usrkrnl/README.md#encrypted-root-luks-lvm-raid)).
+- x86_64 with UEFI only. Void: glibc only. Gentoo: OpenRC only. Alpine: Wi-Fi of the live ISO (wpa_supplicant) is not taken over, use `iwctl` after the reboot. The installer sets up disk encryption (LUKS2) only on Arch, tested in a VM without usrkrnl; the combination with usrkrnl has not been booted from the installer yet (usrkrnl on an encrypted root: see [usrkrnl/README.md](usrkrnl/README.md#encrypted-root-luks-lvm-raid)).
 - The installer erases the chosen disk completely, no dual boot.
