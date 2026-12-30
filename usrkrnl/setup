@@ -384,6 +384,12 @@ if ((INITRD)); then
 		if grep -q "^CONFIG_$s=m" "$TREE/.config"; then kconf --enable "$s"; fi
 	done; fi
 	if ((RAID)); then for s in MD_RAID0 MD_RAID1 MD_RAID10 MD_RAID456; do kconf --enable "$s"; done; fi
+	# the mkinitcpio hooks encrypt and sd-encrypt fail without dm-integrity, even if it is not used
+	if ((CRYPT)); then kconf --module DM_INTEGRITY; fi
+	# a logical volume can be a snapshot, thin, cached, mirrored or striped
+	if ((LVM)); then for s in DM_SNAPSHOT DM_MIRROR DM_CACHE DM_CACHE_SMQ DM_WRITECACHE DM_THIN_PROVISIONING DM_RAID; do
+		kconf --module "$s"
+	done; fi
 	rootsyms+=("${need[@]}")
 fi
 msg "Built in for the root disk: ${rootsyms[*]:-(already built in)}"
