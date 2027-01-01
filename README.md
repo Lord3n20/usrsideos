@@ -277,5 +277,5 @@ system is initialised by the installer. No Flatpak/Snap.
 
 ## Limits
 
-- x86_64 with UEFI only. Void: glibc only. Gentoo: OpenRC only. Alpine: Wi-Fi of the live ISO (wpa_supplicant) is not taken over, use `iwctl` after the reboot. The installer sets up disk encryption (LUKS2) only on Arch, tested in a VM without usrkrnl; the combination with usrkrnl has not been booted from the installer yet (usrkrnl on an encrypted root: see [usrkrnl/README.md](usrkrnl/README.md#encrypted-root-luks-lvm-raid)).
+- x86_64 with UEFI only. Void: glibc only. Gentoo: OpenRC only. Alpine: Wi-Fi of the live ISO (wpa_supplicant) is not taken over, use `iwctl` after the reboot. The installer sets up disk encryption (LUKS2) only on Arch, with or without usrkrnl, tested in a VM (what else was booted: [usrkrnl/README.md](usrkrnl/README.md#encrypted-root-luks-lvm-raid)).
 - The installer erases the chosen disk completely, no dual boot.

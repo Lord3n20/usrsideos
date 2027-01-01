@@ -24,7 +24,7 @@ rest() { order | tr ',' '\n' | awk -v a="$1" -v b="${2:-}" 'NF && tolower($0) !=
 # "RELEASE (builder) #N ... DATE" from the header of a bzImage
 version() {
 	o=$(od -An -tu2 -j526 -N2 "$1" | tr -d ' ')
-	tail -c +$((o + 513)) "$1" | head -c 256 | tr '\0' '\n' | head -n1
+	tail -c +$((o + 513)) "$1" 2>/dev/null | head -c 256 | tr '\0' '\n' | head -n1
 }
 # is this image the running kernel? Release and build stamp: a rebuild of the same version counts as new
 running() {
