@@ -15,6 +15,7 @@
 # PASSWORD (without it: asked on the terminal) and optionally any other setting below (e.g.
 # USRKRNL=0); the disk is erased without asking. Every installation saves its settings without the
 # password to /var/log/usrsideos-answers.conf and ~/usrsideos/answers.conf.
+# LUKS=1 encrypts the root partition (Arch only), passphrase: LUKS_PASSWORD (without it: asked, never saved).
 # PROFILE=minimal|desktop (default minimal) presets everything else; single options override it:
 # the upper-case option keys from OPTIONS below (DESKTOP=1, BROWSER=0, YAY=1 or AUR=1, …), AUTOLOGIN,
 # USRKRNL and H_*. Unset or empty = value of the profile.
@@ -28,7 +29,8 @@
 # (tools of the chosen root fs), functions os_live_tools os_chroot os_bootstrap os_locale os_enable
 # os_services os_extra_services os_autologin os_sound os_community os_kernel_hook os_hopd_service
 # os_confirm_service os_freeze_kernel os_finish. Optional: OS_LIKE (ID_LIKE of the new system, default the
-# backend id), OS_AUR=1 (aur: packages possible), OS_INITRAMFS=0 (fallback kernel without initramfs), functions
+# backend id), OS_AUR=1 (aur: packages possible), OS_LUKS=1 (encrypted root possible: the backend
+# makes an initramfs that opens it when LUKS=1 and sets LUKS_PKG and LUKS_CMDLINE, @UUID@ = LUKS UUID), OS_INITRAMFS=0 (fallback kernel without initramfs), functions
 # os_answers (check backend keys of the answers file), os_menu_label/os_menu (one more menu entry), os_prepare
 # (runs once before the installation, after answers/menu), os_offline (no network: 0 = the backend installs offline anyway). An option without packages in PKG/AUR is not offered on that backend. Helpers for backends: log, die (aborts), warn (goes on; shown in
 # the final dialog, for optional parts such as sound).
@@ -62,7 +64,8 @@ case $LIVE_ID in
 	void|gentoo|alpine) OS=$LIVE_ID ;;
 	*) echo "Unsupported live system '${LIVE_ID:-unknown}'. Boot the UsrsideOS, Arch, Void, Gentoo or Alpine ISO." >&2; exit 1 ;;
 esac
-OS_LIKE="" OS_AUR=0 OS_INITRAMFS=1
+OS_LIKE="" OS_AUR=0 OS_INITRAMFS=1 OS_LUKS=0 LUKS_PKG="" LUKS_CMDLINE=""
+LUKS_NAME=cryptroot   # encrypted root: /dev/mapper/NAME
 [[ $OS != arch ]] || OS_AUR=1
 # shellcheck source=os/arch.sh
 . "$HERE/os/$OS.sh"
@@ -85,6 +88,9 @@ KERNEL_ARGS="quiet"
 FS=btrfs                     # btrfs | xfs
 BTRFS_SUBVOLS="@home"        # besides @ (root): any of @home @var_log @cache @snapshots; "flat" = none at all
 BTRFS_COMPRESS=zstd:1        # zstd:1 … zstd:15 | lzo | none
+# encryption of the root partition (LUKS2); the EFI partition with kernel and initramfs stays readable
+LUKS=0
+LUKS_PASSWORD=""
 EXTRA_REPO=()
 EXTRA_AUR=()
 TEST_SSH_KEY=""
@@ -279,6 +285,15 @@ fs_problem() {
 	[[ $BTRFS_COMPRESS =~ ^(zstd(:([1-9]|1[0-5]))?|lzo|none)$ ]] || echo "BTRFS_COMPRESS=$BTRFS_COMPRESS: zstd:1…zstd:15, lzo or none"
 }
 
+# prints what is wrong with LUKS / LUKS_PASSWORD (empty = fine)
+luks_problem() {
+	if [[ $LUKS != [01] ]]; then echo "LUKS=$LUKS: only 0 or 1"
+	elif ((!LUKS)); then return 0
+	elif ((!OS_LUKS)); then echo "LUKS=1: an encrypted root is only possible on Arch so far, not on $OS_NAME"
+	elif [[ -z $LUKS_PASSWORD ]]; then echo "the passphrase is missing (menu: Encryption; answers file: LUKS_PASSWORD)"
+	elif [[ $LUKS_PASSWORD == *$'\n'* ]]; then echo "the passphrase must not contain a line break"; fi
+}
+
 # mount options of the root fs; discard=async only on SSDs (ROTA 0)
 fs_opts() {
 	local o=noatime
@@ -399,11 +414,16 @@ m_disk() {
 	local list=() n s m
 	while read -r n s m; do [[ -n $(disk_check "$n") ]] || list+=("$n" "$s ${m:-}"); done < <(lsblk -dpno NAME,SIZE,MODEL -e 7,11)
 	((${#list[@]})) || die "No disk found."
-	DISK=$(dlg --title "Disk" --menu "Choose the target. ALL DATA ON IT WILL BE ERASED.\n\nLayout: 1 GiB EFI + rest $(fs_summary) (menu: Filesystem).\nNo encryption: usrkrnl boots without initramfs." 18 72 8 "${list[@]}") || true
+	DISK=$(dlg --title "Disk" --menu "Choose the target. ALL DATA ON IT WILL BE ERASED.\n\nLayout: 1 GiB EFI + rest $(fs_summary) (menu: Filesystem).\nEncryption: $(on_off "$LUKS")$( ((OS_LUKS)) && echo ' (menu: Encryption)')." 18 72 8 "${list[@]}") || true
 }
 m_keyboard() {
-	local k
+	local k old=$KEYMAP
 	k=$(dlg --inputbox "Keyboard layout (e.g. de-latin1, us, es):" 8 60 "$KEYMAP") && KEYMAP=$k
+	# typed with another layout: the same keys would give another passphrase at boot
+	if [[ $KEYMAP != "$old" && -n $LUKS_PASSWORD ]]; then
+		LUKS_PASSWORD=""
+		dlg --msgbox "The keyboard layout has changed: please set the disk passphrase again (menu: Encryption)." 7 60
+	fi
 	k=$(dlg --inputbox "Language (locale, e.g. en_US.UTF-8, de_DE.UTF-8, es_MX.UTF-8):" 8 60 "$LOCALE") && LOCALE=$k
 	true
 }
@@ -451,9 +471,21 @@ m_fs() {
 		zstd:9 "strong, slow writes" lzo "fastest, weaker" none "no compression") || return 0
 	BTRFS_COMPRESS=$c
 }
+# the passphrase is typed at boot with KEYMAP, so it is entered with the same layout here
+luks_keymap() { loadkeys "$KEYMAP" >/dev/null 2>&1 || true; }
+m_luks() {
+	local p1 p2
+	dlg --title "Encryption" --yesno "Encrypt the root partition (LUKS2)?\n\nThe passphrase is asked at every boot, with the keyboard layout $KEYMAP. Without it the data is lost, there is no other key.\nThe EFI partition (kernel, initramfs) stays unencrypted.\nusrkrnl then boots with an initramfs." 14 70 ||
+		{ LUKS=0 LUKS_PASSWORD=""; return 0; }
+	luks_keymap
+	p1=$(dlg --insecure --passwordbox "Passphrase for the disk (keyboard layout $KEYMAP):" 8 60) || return 0
+	p2=$(dlg --insecure --passwordbox "Repeat passphrase:" 8 60) || return 0
+	[[ -n $p1 && $p1 == "$p2" ]] || { dlg --msgbox "Passphrases empty or different, nothing changed." 6 54; return 0; }
+	LUKS=1 LUKS_PASSWORD=$p1
+}
 m_kernel() {
 	local a
-	if dlg --yesno "Build usrkrnl for this machine? (recommended)\n\nMinimized to the hardware, BORE, clang ThinLTO, no initramfs.\nTakes 10–40 minutes depending on the CPU. The $OS_NAME kernel from the installation stays\nas a frozen emergency backup entry; updates no longer touch it." 12 70
+	if dlg --yesno "Build usrkrnl for this machine? (recommended)\n\nMinimized to the hardware, BORE, clang ThinLTO, $( ((LUKS)) && echo 'with an initramfs for the encrypted disk' || echo 'no initramfs').\nTakes 10–40 minutes depending on the CPU. The $OS_NAME kernel from the installation stays\nas a frozen emergency backup entry; updates no longer touch it." 12 70
 	then USRKRNL=1; else USRKRNL=0; fi
 	a=$(dlg --inputbox "Extra kernel parameters (root= is set by the installer):" 8 70 "$KERNEL_ARGS") && KERNEL_ARGS=$a
 	true
@@ -532,7 +564,8 @@ main_menu() {
 		hparts=""
 		for t in STROM AKKULOG LUEFTER EGPU NIRI; do v=H_$t; ((${!v})) && hparts+="${t,,} "; done
 		n=0; for k in "${!SEL[@]}"; do ((SEL[$k])) && n=$((n + 1)); done
-		extra=(); if declare -F os_menu >/dev/null; then extra=(O "$(os_menu_label)"); fi
+		extra=(); ((OS_LUKS)) && extra+=(E "Encryption:       $(on_off "$LUKS")")
+		if declare -F os_menu >/dev/null; then extra+=(O "$(os_menu_label)"); fi
 		choice=$(dlg --title "$TITLE" --cancel-label "Cancel" --menu "Base system: $OS_NAME. Set the options, then Install." 24 76 13 \
 			P "Profile:          $PROFILE" \
 			1 "Disk:             ${DISK:-(choose)}" \
@@ -549,7 +582,7 @@ main_menu() {
 			I "Install" \
 			Q "Cancel") || exit 0
 		case $choice in
-			P) m_profile ;; 1) m_disk ;; F) m_fs ;; 2) m_keyboard ;; 3) m_timezone ;; 4) m_hostname ;; 5) m_user ;;
+			P) m_profile ;; 1) m_disk ;; F) m_fs ;; E) m_luks ;; 2) m_keyboard ;; 3) m_timezone ;; 4) m_hostname ;; 5) m_user ;;
 			6) m_autologin ;; 7) m_hopd ;; 8) m_extras ;; 9) m_kernel ;; O) os_menu ;;
 			I) ready && return 0 ;;
 			Q) exit 0 ;;
@@ -563,18 +596,38 @@ ready() {
 	p=$(fs_check)
 	[[ -z $p ]] || { dlg --msgbox "Filesystem settings:\n$p" 8 64; return 1; }
 	[[ -n $USERNAME ]] || { dlg --msgbox "Create a user first." 6 40; return 1; }
+	p=$(luks_problem)
+	[[ -z $p ]] || { dlg --msgbox "Encryption:\n$p" 8 64; return 1; }
 	resolve_options
 	[[ -z $CONFLICT ]] || { dlg --title "Selection" --msgbox "Contradiction, please change:\n$CONFLICT" 12 84; return 1; }
 	[[ -z $RESOLVED ]] || dlg --title "Selection" --msgbox "$RESOLVED" 16 84
-	dlg --defaultno --yesno "Install $OS_NAME + UsrsideOS now?\n\n$DISK will be ERASED COMPLETELY." 9 54
+	dlg --defaultno --yesno "Install $OS_NAME + UsrsideOS now?\n\n$DISK will be ERASED COMPLETELY.\nEncryption: $(on_off "$LUKS")" 10 54
 }
 
 # ---------------------------------------------------------------- installation
 step() { echo "XXX"; echo "$1"; echo "$2"; echo "XXX"; }
 
+# closes our LUKS volume, also a leftover of an earlier attempt (one that is in use cannot be closed)
+luks_close() {
+	[[ -e /dev/mapper/$LUKS_NAME ]] || return 0
+	cryptsetup close "$LUKS_NAME" >>"$LOG" 2>&1
+}
+
+# encrypts partition $1 and opens it as /dev/mapper/$LUKS_NAME. The passphrase only goes through
+# stdin (printf is a builtin): never on a command line, in the environment, in the log or in a file.
+luks_setup() {
+	log "Encrypting $1 (LUKS2)"
+	printf %s "$LUKS_PASSWORD" | cryptsetup luksFormat --batch-mode --type luks2 --label usrside-luks --key-file=- "$1" >>"$LOG" 2>&1 ||
+		die "encrypting $1 failed"
+	printf %s "$LUKS_PASSWORD" | cryptsetup open --type luks2 --key-file=- "$1" "$LUKS_NAME" >>"$LOG" 2>&1 ||
+		die "the encrypted partition $1 could not be opened"
+	udevadm settle 2>/dev/null || true
+}
+
 partition() {
 	log "Partitioning $DISK"
 	umount -R "$MNT" 2>/dev/null || true
+	luks_close || die "/dev/mapper/$LUKS_NAME is still in use (close it or reboot the live system)"
 	wipefs -af "$DISK" >>"$LOG" 2>&1
 	printf 'label: gpt\nsize=1GiB, type=U, name=EFI\ntype=L, name=UsrsideOS\n' | sfdisk -q -W always "$DISK" >>"$LOG" 2>&1 ||
 		die "partitioning $DISK failed"
@@ -582,6 +635,13 @@ partition() {
 	mapfile -t PARTS < <(lsblk -lnpo NAME,TYPE "$DISK" | awk '$2 == "part" { print $1 }')
 	ESP=${PARTS[0]} ROOT=${PARTS[1]}
 	mkfs.fat -F32 -n EFI "$ESP" >>"$LOG" 2>&1
+	local luksuuid=""
+	if ((LUKS)); then
+		luks_setup "$ROOT"
+		luksuuid=$(blkid -s UUID -o value "$ROOT")
+		[[ -n $luksuuid ]] || die "no LUKS UUID for $ROOT"
+		ROOT=/dev/mapper/$LUKS_NAME
+	fi
 	# SUBVOLS: subvolumes to mount (root first); empty for xfs and flat btrfs
 	local o s flags=""
 	o=$(fs_opts)
@@ -607,10 +667,13 @@ partition() {
 		fi
 	fi
 	mount --mkdir -t vfat -o fmask=0077,dmask=0077 "$ESP" "$MNT/boot"
-	PARTUUID=$(blkid -s PARTUUID -o value "$ROOT")
+	local rootarg
+	PARTUUID=$(blkid -s PARTUUID -o value "${PARTS[1]}")
+	if ((LUKS)); then rootarg="${LUKS_CMDLINE//@UUID@/$luksuuid} root=$ROOT"
+	else rootarg="root=PARTUUID=$PARTUUID"; fi
 	# rootwait: the fallback entry may boot a kernel without initramfs (UsrsideOS live kernel), which
 	# would otherwise try to mount the root fs before the NVMe/USB disk is ready (kernel panic)
-	ROOT_CMDLINE="root=PARTUUID=$PARTUUID rw rootwait$flags rootfstype=$FS $KERNEL_ARGS"
+	ROOT_CMDLINE="$rootarg rw rootwait$flags rootfstype=$FS $KERNEL_ARGS"
 }
 
 repo_list() {   # sets REPO from the settings; $1 = all: both microcode and root fs packages (--print-packages)
@@ -632,6 +695,9 @@ repo_list() {   # sets REPO from the settings; $1 = all: both microcode and root
 	((USRKRNL)) && REPO+=("${KERNEL_PKGS[@]}")
 	REPO+=("${EXTRA_REPO[@]}")
 	[[ -z $TEST_SSH_KEY ]] || REPO+=("$SSH_PKG")
+	# shellcheck disable=SC2206  # may name several packages
+	((LUKS)) && REPO+=($LUKS_PKG)
+	return 0
 }
 
 print_packages() {
@@ -646,7 +712,7 @@ print_packages() {
 		for ((i = 0; i < ${#OPTIONS[@]}; i += 4)); do
 			k=${OPTIONS[i]}; if [[ $PRINT_WITHOUT == *" $k "* ]]; then SEL[$k]=0; else SEL[$k]=1; fi
 		done
-		PROFILE=desktop USRKRNL=1 AUTOLOGIN=1 H_STROM=1 H_AKKULOG=1 H_LUEFTER=1 H_EGPU=1 H_NIRI=1 TEST_SSH_KEY=x
+		PROFILE=desktop USRKRNL=1 LUKS=$OS_LUKS AUTOLOGIN=1 H_STROM=1 H_AKKULOG=1 H_LUEFTER=1 H_EGPU=1 H_NIRI=1 TEST_SSH_KEY=x
 		for a in "${PRINT_SET[@]}"; do declare "${a%%=*}=${a#*=}"; done
 		# a variant the backend rejects (e.g. musl + systemd) is left out
 		if declare -F os_prepare >/dev/null; then os_prepare 2>/dev/null || exit 0; fi
@@ -927,7 +993,7 @@ save_answers() {
 	{
 		echo "# UsrsideOS: the settings of this installation. Repeat it with: install --answers FILE"
 		echo "# (asks for the password). Check DISK first: it is erased without asking."
-		for v in DISK USERNAME KEYMAP LOCALE TIMEZONE HOSTNAME_ FS BTRFS_SUBVOLS BTRFS_COMPRESS KERNEL_ARGS \
+		for v in DISK USERNAME KEYMAP LOCALE TIMEZONE HOSTNAME_ FS BTRFS_SUBVOLS BTRFS_COMPRESS LUKS KERNEL_ARGS \
 			PROFILE AUTOLOGIN USRKRNL H_STROM H_AKKULOG H_LUEFTER H_EGPU H_NIRI H_PL1_AC H_PL2_AC H_PL1_BAT \
 			H_PL2_BAT H_BRIGHT_BAT H_PANEL H_MODE_AC H_MODE_BAT H_ECORES INIT LIBC PROFIL; do
 			[[ -z ${!v+x} ]] || printf '%s=%q\n' "$v" "${!v}"
@@ -958,6 +1024,7 @@ cleanup() {
 	cp "$LOG" "$MNT/var/log/usrsideos-install.log"
 	sync
 	umount -R "$MNT" 2>/dev/null || umount -Rl "$MNT" 2>/dev/null || true
+	luks_close || log "/dev/mapper/$LUKS_NAME stays open until the reboot"
 }
 
 install_all() {
@@ -980,6 +1047,7 @@ install_all() {
 
 finish_msg() {
 	local m="UsrsideOS ($OS_NAME) is installed.\n\nRemove the USB stick and reboot."
+	((LUKS)) && m+="\nThe disk passphrase is asked at every boot."
 	opt_on desktop || m+="\n\nNo desktop selected: after the reboot you get a text login. Wi-Fi: iwctl, wired network works by itself.\nLater: install niri etc. with the package manager, or reinstall with the desktop profile."
 	if [[ -e /tmp/usrsideos-no-usrkrnl ]]; then
 		m+="\n\nWARNING: usrkrnl could not be built – the $OS_NAME kernel is used.\nReason: $(cat /tmp/usrsideos-no-usrkrnl)\nDetails: /var/log/usrsideos-install.log and ~/.local/src/usrkrnl/linux-*/.usrkrnl/build.log\nTry again later: ~/usrsideos/usrkrnl/setup"
@@ -1029,6 +1097,15 @@ if [[ -n $ANSWERS ]]; then
 		[[ $p == "$PASSWORD" ]] || { echo "--answers: passwords differ" >&2; exit 1; }
 	fi
 	[[ -n $DISK && -n $USERNAME && -n $PASSWORD ]] || { echo "--answers: DISK, USERNAME and PASSWORD are required" >&2; exit 1; }
+	: "${LUKS:=0}"
+	if [[ $LUKS == 1 && -z $LUKS_PASSWORD && -t 0 ]] && ((OS_LUKS)); then
+		luks_keymap
+		read -rsp "Passphrase for the disk (keyboard layout $KEYMAP): " LUKS_PASSWORD; echo
+		read -rsp "Repeat passphrase: " p; echo
+		[[ $p == "$LUKS_PASSWORD" ]] || { echo "--answers: passphrases differ" >&2; exit 1; }
+	fi
+	p=$(luks_problem)
+	[[ -z $p ]] || { log "--answers: $p"; echo "--answers: $p" >&2; exit 1; }
 	p=$(disk_check "$DISK")
 	[[ -z $p ]] || { log "--answers: DISK rejected: $p"; echo "--answers: DISK rejected: $p" >&2; exit 1; }
 	p=$(fs_check)

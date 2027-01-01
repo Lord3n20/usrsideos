@@ -1,7 +1,7 @@
 # usrkrnl
 
 The UsrsideOS kernel: **built for exactly one machine**, minimal, fast to boot,
-a little more responsive, and without initramfs or bootloader.
+a little more responsive, without bootloader and, on a plain root partition, without initramfs.
 
 usrkrnl is upstream Linux stable (version: `KVER` in [`setup`](setup)) plus:
 
@@ -12,15 +12,15 @@ usrkrnl is upstream Linux stable (version: `KVER` in [`setup`](setup)) plus:
 | `HZ_1000`, full preemption, `NO_HZ_IDLE` | low latency without the overhead of `NO_HZ_FULL` |
 | no debug info, no BTF (and so no sched_ext) | faster build, far less memory (pahole was OOM-killed on 8 GB), smaller tree |
 | localmodconfig per machine | only the drivers your hardware actually uses |
-| root disk + filesystem drivers built in, microcode embedded, command line compiled in | boots directly from UEFI (EFI stub), no initramfs, no bootloader |
+| root disk + filesystem drivers built in, microcode embedded, command line compiled in | boots directly from UEFI (EFI stub), no bootloader, no initramfs (except for root on [LUKS, LVM or RAID](#encrypted-root-luks-lvm-raid)) |
 
 There is no generic binary and no kernel fork: this folder only holds the config
 fragment ([`usrkrnl.config`](usrkrnl.config)), the patches and the `setup` script.
 
 ## Requirements
 
-- x86_64 with UEFI, root filesystem on a plain GPT partition
-  (no LUKS/LVM/RAID: those need an initramfs)
+- x86_64 with UEFI, root filesystem on a plain GPT partition, or on LUKS, LVM or RAID together with
+  mkinitcpio, dracut or mkinitfs ([details and what was tested](#encrypted-root-luks-lvm-raid))
 - Any distribution (package hints for Arch, Void and Gentoo built in; sudo or doas):
   `clang lld llvm make bc flex bison perl python3 cpio`, openssl + libelf headers, `zstd curl efibootmgr`,
   optionally `dkms` for out-of-tree drivers (nvidia, ...); on Gentoo `emerge @module-rebuild` is run instead
@@ -28,8 +28,8 @@ fragment ([`usrkrnl.config`](usrkrnl.config)), the patches and the `setup` scrip
 ## Install usrkrnl on a plain Arch Linux
 
 usrkrnl does not need the UsrsideOS installer: clone the repository and run `setup` on the Arch system
-you already have. Check the [requirements](#requirements) first (UEFI, no LUKS/LVM/RAID on the root
-partition). The image is unsigned, so **Secure Boot has to be off**. The EFI partition has to be mounted
+you already have. Check the [requirements](#requirements) first (UEFI; an
+[encrypted root](#encrypted-root-luks-lvm-raid) works too). The image is unsigned, so **Secure Boot has to be off**. The EFI partition has to be mounted
 at `/efi`, `/boot` or `/boot/efi`.
 
 1. Install the tools:
@@ -125,6 +125,29 @@ virtio-gpu, bochs, qxl, vmwgfx), Bluetooth, WLAN (cfg80211 for iwd, common Intel
 MediaTek, Realtek, Qualcomm chips), USB/I2C input, sound (HDA, SOF, USB,
 virtio) and Thunderbolt/USB4. They can only be kept if the base config has them,
 so `--base` should be a distribution kernel config, not a stripped one.
+
+## Encrypted root (LUKS, LVM, RAID)
+
+`setup` looks at what is below `/`. On a plain partition nothing changes: no initramfs. If there is LUKS,
+LVM or RAID, it also builds an initramfs with the tool of the system (mkinitcpio, dracut or mkinitfs;
+`--initramfs TOOL` chooses another) and copies it to `ESP/EFI/usrkrnl/initramfs-VERSION-TIME.img`.
+
+- The tool has to be able to open your root disk already. For mkinitcpio, `HOOKS` in `/etc/mkinitcpio.conf`
+  needs `encrypt` or `sd-encrypt` (and `lvm2`, `mdadm_udev`); `setup` stops if one is missing. The keyboard
+  layout of the passphrase prompt comes from there as well (`keymap` or `sd-vconsole`, `/etc/vconsole.conf`).
+- The name of the initramfs is compiled into the kernel image (`initrd=`), and every run uses a new name. So
+  the previous kernel, the fallback and `BOOTX64.EFI` keep the initramfs that belongs to them.
+  `usrkrnl-confirm` deletes those that no image names any more.
+- `setup` checks the free space on the EFI partition first and stops if it is too small.
+- The EFI partition is not encrypted: kernel and initramfs are readable and can be replaced by anyone with
+  access to the disk. `setup` refuses to put a LUKS key file into the initramfs.
+- The initramfs is only rebuilt by `setup`, not by pacman hooks. After changing `mkinitcpio.conf`, the
+  keyboard layout or the LUKS setup, run `setup` again.
+
+**Tested** (Arch VMs with UEFI firmware, root on LUKS with btrfs, mkinitcpio): with the `encrypt` hook the
+first boot through `--bootnext` and `usrkrnl-confirm`; with `sd-encrypt` (installation by `install`) also an
+update, the passphrase typed on a German keyboard layout, the fallback after a broken initramfs and the boot
+after a lost NVRAM. **Not booted:** dracut, mkinitfs, LVM, RAID and other distributions.
 
 ## Updating to a new kernel
 

@@ -20,6 +20,9 @@ FS_PKG_btrfs=btrfs-progs
 FS_PKG_xfs=xfsprogs
 UCODE_INTEL=intel-ucode
 UCODE_AMD=amd-ucode
+OS_LUKS=1
+LUKS_PKG=cryptsetup
+LUKS_CMDLINE="rd.luks.name=@UUID@=$LUKS_NAME"   # sd-encrypt, see os_luks_initramfs
 
 # packages per option (see OPTIONS in install); AUR = built with yay
 declare -A PKG=(
@@ -55,6 +58,16 @@ multilib_on() {
 	grep -q '^\[multilib\]' "$1" || printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >>"$1"
 }
 
+# Encrypted root: mkinitcpio needs sd-encrypt before "filesystems". Keyboard and keymap come before
+# autodetect, so every keyboard works for the passphrase, not only the one plugged in now.
+# A drop-in: mkinitcpio.conf itself stays the package's file. usrkrnl/setup reads it as well.
+os_luks_initramfs() {
+	install -Dm644 /dev/stdin "$MNT/etc/mkinitcpio.conf.d/10-usrside-luks.conf" <<'EOF'
+# UsrsideOS installer: root on LUKS (opened by sd-encrypt, rd.luks.name= on the kernel command line)
+HOOKS=(base systemd keyboard sd-vconsole autodetect microcode modconf kms block sd-encrypt filesystems fsck)
+EOF
+}
+
 os_bootstrap() {
 	log "pacstrap: ${REPO[*]}"
 	if opt_on games; then multilib_on /etc/pacman.conf; pacman -Sy >>"$LOG" 2>&1 || true; fi
@@ -65,6 +78,7 @@ os_bootstrap() {
 	[[ -n $TEST_CACHEDIR ]] && cache=(--cachedir="$MNT/var/cache/pacman/pkg" --cachedir="$TEST_CACHEDIR")
 	# before pacstrap: mkinitcpio (sd-vconsole) runs during it and puts the keymap into the initramfs
 	install -Dm644 /dev/stdin "$MNT/etc/vconsole.conf" <<<"KEYMAP=$KEYMAP"
+	((LUKS)) && os_luks_initramfs
 	if ! pacstrap -K "$MNT" "${REPO[@]}" "${cache[@]}" >>"$LOG" 2>&1; then
 		log "pacstrap failed, refreshing mirrors and retrying once"
 		if command -v reflector >/dev/null; then
