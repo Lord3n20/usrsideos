@@ -144,7 +144,10 @@ LVM or RAID, it also builds an initramfs with the tool of the system (mkinitcpio
 - The initramfs is only rebuilt by `setup`, not by pacman hooks. After changing `mkinitcpio.conf`, the
   keyboard layout or the LUKS setup, run `setup` again.
 
-**Not booted yet:** none of this has been tested with a real boot so far (mkinitcpio, dracut, mkinitfs, LUKS, LVM, RAID).
+**Tested so far** (one Arch VM with UEFI firmware): root on LUKS with btrfs, mkinitcpio with the `encrypt` hook:
+the first boot through `--bootnext`, and `usrkrnl-confirm` making it the default afterwards. **Not booted yet:** on LUKS
+an update, the fallback after a broken kernel or initramfs, and `BOOTX64.EFI` after a lost NVRAM (in a VM without
+encryption and initramfs, an update, the fallback after a broken kernel and the lost NVRAM work); `sd-encrypt`, dracut, mkinitfs, LVM, RAID and other distributions.
 
 ## Updating to a new kernel
 
